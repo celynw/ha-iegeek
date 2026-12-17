@@ -6,6 +6,7 @@ import voluptuous as vol
 from homeassistant.components.http import StaticPathConfig
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import Platform
+from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers.event import async_track_time_interval
 from homeassistant.helpers.service import async_register_platform_entity_service
 
@@ -18,6 +19,7 @@ from .coordinator import IeGeekCoordinator, live_history_store
 from .media_source import SavedClipView, SdClipView
 from .timeline import SDTimeline
 
+CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
 PLATFORMS = (Platform.BUTTON, Platform.CALENDAR, Platform.CAMERA, Platform.EVENT, Platform.IMAGE, Platform.SELECT, Platform.SENSOR, Platform.SWITCH)
 type IeGeekEntry = ConfigEntry[IeGeekCoordinator]
 
