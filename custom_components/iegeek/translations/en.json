@@ -3,13 +3,17 @@
     "step": {
       "user": {
         "title": "Connect to the ieGeek local backend",
+        "description": "This preview requires a separate ieGeek camera service already running on the same host. Installing the integration alone on Home Assistant OS does not start that service. If you only have a camera, cancel setup and keep it paired.",
+        "data_description": {
+          "private_directory": "Enter the full path as seen by Home Assistant to the folder containing camera_local_control.sock. Creating an empty folder will not work."
+        },
         "data": {
-          "private_directory": "Absolute path to the backend directory"
+          "private_directory": "Camera service data folder"
         }
       }
     },
     "error": {
-      "cannot_connect": "Home Assistant could not read the local router socket.",
+      "cannot_connect": "Check that the camera service is running and Home Assistant can access camera_local_control.sock in this folder.",
       "invalid_path": "Enter an absolute path visible to Home Assistant."
     },
     "abort": {

@@ -1,9 +1,18 @@
 name: Checks
-on: [push, pull_request, workflow_dispatch]
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
+concurrency:
+  group: checks-${{ github.ref }}
+  cancel-in-progress: true
 permissions:
   contents: read
 jobs:
   test:
+    timeout-minutes: 10
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
@@ -26,6 +35,7 @@ jobs:
       - run: python -m pip install -r tests/requirements.txt
       - run: python -m pytest --asyncio-mode=auto tests
   hassfest:
+    timeout-minutes: 5
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
@@ -33,7 +43,8 @@ jobs:
           persist-credentials: false
       - uses: home-assistant/actions/hassfest@9e9565e68f5a70d874202871f4c4064d23814235
   catalog:
-    if: github.event.repository.private == false
+    if: github.event_name == 'workflow_dispatch' && github.event.repository.private == false
+    timeout-minutes: 5
     runs-on: ubuntu-24.04
     steps:
       - uses: hacs/action@1ebf01c408f29afcb6406bd431bc98fd8cbb15aa

@@ -74,3 +74,19 @@ async def test_socket_setup(hass, monkeypatch, enable_custom_integrations):
             assert hass.states.get(entity_id(hass, entry, "sensor", "mode")).state == "dormancy"
             assert entry.runtime_data.probe_command is None
             assert await hass.config_entries.async_unload(entry.entry_id)
+
+
+def test_release_metadata():
+    """Keep versioned notes and any CI release tag aligned with HACS."""
+    import os
+    import re
+
+    root = Path(__file__).resolve().parents[1]
+    manifest = json.loads((root / "custom_components/iegeek/manifest.json").read_text())
+    version = manifest["version"]
+    notes = (root / "CHANGELOG.md").read_text()
+    assert re.fullmatch(r"\d+\.\d+\.\d+", version)
+    assert next(line.split()[1] for line in notes.splitlines() if line.startswith("## ")) == version
+    if os.getenv("GITHUB_REF_TYPE") == "tag":
+        assert os.environ["GITHUB_REF_NAME"] == f"v{version}"
+        assert "(unreleased)" not in notes.lower()

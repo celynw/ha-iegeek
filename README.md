@@ -8,6 +8,22 @@ for an existing local camera backend. It does not include the camera router,
 pairing tools, recorder or media producer. There is no standalone installation
 for a new camera yet. Keep an existing camera paired.
 
+## Can I use this on Home Assistant OS?
+
+If you have a camera and a fresh Home Assistant OS installation, **stop here**.
+Installing this integration through HACS gives you the client only. There is
+no service folder to select until a compatible camera service is running.
+Creating a folder, entering the camera IP or resetting the camera will not
+complete setup.
+
+An existing installation can operate locally with camera internet access
+blocked. Initial pairing without the vendor has not been demonstrated.
+The camera must also be routed to the local service. Sharing a Wi-Fi network
+with Home Assistant alone does not establish that route.
+
+See the [changelog](https://github.com/celynw/ha-iegeek/blob/main/CHANGELOG.md)
+for changes and upgrade notes.
+
 ## What works with a compatible backend
 
 - Read camera availability, battery, signal and wake reports.
