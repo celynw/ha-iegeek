@@ -1,0 +1,130 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Connect to the ieGeek local backend",
+        "data": {
+          "private_directory": "Absolute path to the backend directory"
+        }
+      }
+    },
+    "error": {
+      "cannot_connect": "Home Assistant could not read the local router socket.",
+      "invalid_path": "Enter an absolute path visible to Home Assistant."
+    },
+    "abort": {
+      "already_configured": "This camera or backend directory is already configured."
+    }
+  },
+  "entity": {
+    "button": {
+      "take_snapshot": {"name": "Take snapshot"},
+      "deliver_preferences": {"name": "Wake to sync detection and SD requests"},
+      "refresh_sd": {"name": "Refresh today’s SD recordings"},
+      "check_firmware": {"name": "Check firmware with vendor"},
+      "check_sd": {"name": "Check SD recording for latest PIR wake"},
+      "intelligent_vision": {"name": "Request Intelligent Vision"},
+      "full_color": {"name": "Request Full Color"},
+      "black_and_white": {"name": "Request Black and White"}
+    },
+    "select": {
+      "human_detection": {
+        "name": "Requested human detection",
+        "state": {"enabled": "Enabled", "disabled": "Disabled"}
+      },
+      "human_day": {
+        "name": "Requested daytime human detection",
+        "state": {"enabled": "Enabled", "disabled": "Disabled"}
+      },
+      "human_night": {
+        "name": "Requested nighttime human detection",
+        "state": {"enabled": "Enabled", "disabled": "Disabled"}
+      },
+      "human_precision": {"name": "Requested human detection precision"},
+      "pir_sensitivity": {"name": "Requested PIR sensitivity"},
+      "sd_duration": {
+        "name": "Requested SD event length",
+        "state": {"ten_seconds": "10 seconds", "twenty_seconds": "20 seconds"}
+      },
+      "nas_recording": {
+        "name": "NAS event recording",
+        "state": {
+          "snapshot_only": "Snapshot only",
+          "ten_seconds": "10 seconds",
+          "twenty_seconds": "20 seconds"
+        }
+      }
+    },
+    "switch": {
+      "nas_capture": {"name": "NAS event capture"},
+      "nas_audio": {"name": "NAS clip audio"}
+    },
+    "calendar": {
+      "sd_history": {"name": "SD recordings"},
+      "pir_history": {"name": "PIR wake history"}
+    },
+    "sensor": {
+      "night_ack": {
+        "name": "Last acknowledged night vision request",
+        "state": {
+          "intelligent_vision": "Intelligent Vision",
+          "full_color": "Full Color",
+          "black_and_white": "Black and White"
+        }
+      },
+      "last_firmware_check": {
+        "name": "Last vendor firmware check",
+        "state": {
+          "offered": "Update offered",
+          "not_offered": "No update offered",
+          "failed": "Check failed"
+        }
+      },
+      "last_sd_check": {
+        "name": "Last SD recording check",
+        "state": {
+          "matched": "Matching recording found",
+          "unmatched": "No unique recording found",
+          "no_wake": "No retained wake",
+          "no_clock": "Wake clock unavailable",
+          "failed": "Check failed"
+        }
+      },
+      "battery_charge_status": {
+        "name": "Battery charge status",
+        "state": {
+          "not_charging": "Not charging",
+          "charging": "Charging",
+          "charged": "Charged"
+        }
+      },
+      "camera_clock_status": {
+        "name": "Last reported camera clock",
+        "state": {
+          "in_range": "Within SD matching range",
+          "out_of_range": "Outside SD matching range"
+        }
+      },
+      "last_nas_clip": {
+        "name": "Last NAS clip"
+      },
+      "sd_card_free": {
+        "name": "SD card free space"
+      },
+      "sd_card_status": {
+        "name": "SD card status",
+        "state": {
+          "no_card": "No card",
+          "normal": "Normal",
+          "read_write_error": "Read/write error",
+          "formatting": "Formatting",
+          "unsupported_filesystem": "Unsupported filesystem",
+          "recognizing": "Recognizing card",
+          "unformatted": "Unformatted",
+          "failure": "Card failure",
+          "write_protected": "Write-protected"
+        }
+      }
+    }
+  }
+}

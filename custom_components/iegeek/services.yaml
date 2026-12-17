@@ -1,0 +1,22 @@
+set_human_area:
+  name: Set Human Alarm Area
+  description: Replace all human alarm areas with one eight-point polygon. Wakes the camera.
+  target:
+    entity:
+      integration: iegeek
+      domain: camera
+  fields:
+    points:
+      name: Coordinates
+      description: Eight alternating x and y pairs in whole percentages of width and height, starting at the top left.
+      required: true
+      example: [40, 40, 50, 40, 60, 40, 60, 50, 60, 60, 50, 60, 40, 60, 40, 50]
+      selector:
+        object:
+clear_human_area:
+  name: Clear Human Alarm Area
+  description: Wake the camera and remove all human alarm areas.
+  target:
+    entity:
+      integration: iegeek
+      domain: camera

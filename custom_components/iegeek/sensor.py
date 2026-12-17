@@ -1,0 +1,285 @@
+"""Camera diagnostics from the local router."""
+
+import re
+
+from homeassistant.components.sensor import SensorDeviceClass, SensorEntity, SensorStateClass
+from homeassistant.const import EntityCategory, PERCENTAGE, UnitOfElectricPotential
+from homeassistant.util.dt import utc_from_timestamp
+
+from .backend.night_vision import MODES
+
+from .entity import IeGeekEntity
+
+
+async def async_setup_entry(hass, entry, async_add_entities):
+    if entry.runtime_data.sd_card is not None:
+        async_add_entities([LastSDCheck(entry, "last_sd_check")])
+        async_add_entities([LastFirmwareCheck(entry, "last_firmware_check")])
+    async_add_entities([
+        CameraMode(entry, "mode"), WakeReason(entry, "wake_reason"),
+        BatteryPercentage(entry, "battery_percent"), BatteryVoltage(entry, "battery_voltage"),
+        BatteryChargeStatus(entry, "battery_charge_status"),
+        SDCardStatus(entry, "sd_card_status"), SDCardFree(entry, "sd_card_free"),
+        WifiStrength(entry, "wifi_strength"), CameraClockStatus(entry, "camera_clock_status"),
+        NightAcknowledgment(entry, "night_ack"),
+        LastNasClip(entry, "last_nas_clip"),
+    ])
+
+
+class CameraMode(IeGeekEntity, SensorEntity):
+    _attr_name = "Camera mode"
+    _attr_device_class = SensorDeviceClass.ENUM
+    _attr_options = ["online", "dormancy", "offline"]
+
+    @property
+    def native_value(self):
+        return self.coordinator.data.status.mode
+
+
+class WakeReason(IeGeekEntity, SensorEntity):
+    _attr_name = "Last reported wake reason"
+    _attr_entity_category = EntityCategory.DIAGNOSTIC
+
+    @property
+    def native_value(self):
+        return self.coordinator.data.status.wake_reason
+
+    @property
+    def extra_state_attributes(self):
+        observed = self.coordinator.data.status.wake_observed_at
+        if observed is not None:
+            return {"observed_at": utc_from_timestamp(observed).isoformat()}
+        return None
+
+
+class ObservedDiagnostic(IeGeekEntity, SensorEntity):
+    _attr_entity_category = EntityCategory.DIAGNOSTIC
+
+    @property
+    def extra_state_attributes(self):
+        reading = self.reading
+        if reading is not None:
+            return {"observed_at": utc_from_timestamp(reading.observed_at).isoformat()}
+        return None
+
+
+class NightAcknowledgment(ObservedDiagnostic):
+    _attr_translation_key = "night_ack"
+    _attr_device_class = SensorDeviceClass.ENUM
+    _attr_options = list(MODES)
+    _attr_icon = "mdi:weather-night"
+
+    @property
+    def reading(self):
+        return self.coordinator.data.status.night_ack
+
+    @property
+    def native_value(self):
+        if self.reading is None:
+            return None
+        return next(name for name, code in MODES.items() if code == self.reading.value)
+
+
+class BatteryPercentage(ObservedDiagnostic):
+    _attr_name = "Battery"
+    _attr_device_class = SensorDeviceClass.BATTERY
+    _attr_native_unit_of_measurement = PERCENTAGE
+
+    @property
+    def reading(self):
+        return self.coordinator.data.status.battery_percent
+
+    @property
+    def native_value(self):
+        return self.reading.value if self.reading is not None else None
+
+
+class WifiStrength(ObservedDiagnostic):
+    _attr_name = "Wi-Fi signal strength"
+    _attr_native_unit_of_measurement = PERCENTAGE
+    _attr_icon = "mdi:wifi"
+
+    @property
+    def reading(self):
+        return self.coordinator.data.status.wifi_strength
+
+    @property
+    def native_value(self):
+        return self.reading.value if self.reading is not None else None
+
+
+class CameraClockStatus(ObservedDiagnostic):
+    _attr_translation_key = "camera_clock_status"
+    _attr_device_class = SensorDeviceClass.ENUM
+    _attr_options = ["in_range", "out_of_range"]
+
+    @property
+    def reading(self):
+        return self.coordinator.data.status.camera_clock
+
+    @property
+    def native_value(self):
+        if self.reading is None:
+            return None
+        return "in_range" if self.reading.within_sd_matching_range else "out_of_range"
+
+    @property
+    def extra_state_attributes(self):
+        attrs = super().extra_state_attributes
+        if attrs is not None:
+            attrs["offset_seconds"] = self.reading.offset_seconds
+        return attrs
+
+
+class LastNasClip(IeGeekEntity, SensorEntity):
+    _attr_translation_key = "last_nas_clip"
+    _attr_device_class = SensorDeviceClass.TIMESTAMP
+    _attr_entity_category = EntityCategory.DIAGNOSTIC
+
+    @property
+    def native_value(self):
+        clip = self.coordinator.data.latest_clip
+        return utc_from_timestamp(clip.report.observed_at) if clip is not None else None
+
+    @property
+    def extra_state_attributes(self):
+        clip = self.coordinator.data.latest_clip
+        if clip is None:
+            return None
+        # Core serializes timestamp sensor states to whole seconds.
+        attrs = {
+            "sequence": clip.report.sequence,
+            "observed_at": utc_from_timestamp(clip.report.observed_at).isoformat(),
+        }
+        if clip.clip_full_length is not None:
+            attrs["full_length"] = clip.clip_full_length
+        for name in ("first_frame_saturation", "first_video_delay_seconds",
+                     "requested_video_seconds", "camera_video_seconds", "audio_saved", "audio_silent"):
+            if (value := getattr(clip, name)) is not None:
+                attrs[name] = value
+        return attrs
+
+
+class BatteryVoltage(ObservedDiagnostic):
+    _attr_name = "Battery voltage"
+    _attr_device_class = SensorDeviceClass.VOLTAGE
+    _attr_native_unit_of_measurement = UnitOfElectricPotential.VOLT
+    _attr_suggested_display_precision = 3
+
+    @property
+    def reading(self):
+        return self.coordinator.data.status.battery_voltage_mv
+
+    @property
+    def native_value(self):
+        return self.reading.value / 1000 if self.reading is not None else None
+
+
+class BatteryChargeStatus(ObservedDiagnostic):
+    _attr_translation_key = "battery_charge_status"
+    _attr_device_class = SensorDeviceClass.ENUM
+    _attr_options = ["not_charging", "charging", "charged"]
+
+    @property
+    def reading(self):
+        return self.coordinator.data.status.battery_charge_status
+
+    @property
+    def native_value(self):
+        reading = self.reading
+        return self._attr_options[reading.value] if reading is not None else None
+
+
+class SDCardStatus(ObservedDiagnostic):
+    _attr_translation_key = "sd_card_status"
+    _attr_device_class = SensorDeviceClass.ENUM
+    _attr_options = [
+        "no_card", "normal", "read_write_error", "formatting", "unsupported_filesystem",
+        "recognizing", "unformatted", "failure", "write_protected",
+    ]
+
+    @property
+    def reading(self):
+        return self.coordinator.data.status.sd_card
+
+    @property
+    def native_value(self):
+        reading = self.reading
+        return self._attr_options[reading.status] if reading is not None else None
+
+    @property
+    def extra_state_attributes(self):
+        reading = self.reading
+        attrs = super().extra_state_attributes
+        if reading is None:
+            return attrs
+        if reading.total_capacity is not None:
+            attrs["total_capacity"] = reading.total_capacity
+        if reading.free_capacity is not None:
+            attrs["free_capacity"] = reading.free_capacity
+        return attrs
+
+
+class SDCardFree(ObservedDiagnostic):
+    """Report a ratio only for comparable readings on a healthy card."""
+
+    _attr_translation_key = "sd_card_free"
+    _attr_native_unit_of_measurement = PERCENTAGE
+    _attr_state_class = SensorStateClass.MEASUREMENT
+    _attr_icon = "mdi:micro-sd"
+    _attr_suggested_display_precision = 1
+
+    @property
+    def reading(self):
+        return self.coordinator.data.status.sd_card
+
+    @property
+    def native_value(self):
+        card = self.reading
+        if card is None or card.status != 1:
+            return None
+        # Both values use the same firmware suffix. No byte conversion needed.
+        capacities = (card.total_capacity, card.free_capacity)
+        if not all(re.fullmatch(r"[0-9]{1,6}(?:[.][0-9]{1,6})?G", text or "") for text in capacities):
+            return None
+        total, free = (float(text[:-1]) for text in capacities)
+        if total <= 0 or free > total:
+            return None
+        return round(100 * free / total, 3)
+
+
+class CheckResult(IeGeekEntity, SensorEntity):
+    _attr_device_class = SensorDeviceClass.ENUM
+
+    @property
+    def native_value(self):
+        if check := self.result:
+            return check[0]
+        return None
+
+    @property
+    def extra_state_attributes(self):
+        if check := self.result:
+            return check[1]
+        return None
+
+
+class LastSDCheck(CheckResult):
+    _attr_translation_key = "last_sd_check"
+    _attr_options = ["matched", "unmatched", "no_wake", "no_clock", "failed"]
+    _attr_icon = "mdi:micro-sd"
+
+    @property
+    def result(self):
+        return self.coordinator.sd_check
+
+
+class LastFirmwareCheck(CheckResult):
+    _attr_translation_key = "last_firmware_check"
+    _attr_options = ["offered", "not_offered", "failed"]
+    _attr_entity_category = EntityCategory.DIAGNOSTIC
+    _attr_icon = "mdi:cloud-search-outline"
+
+    @property
+    def result(self):
+        return self.coordinator.firmware_check

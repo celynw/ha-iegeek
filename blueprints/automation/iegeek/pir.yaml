@@ -1,0 +1,113 @@
+blueprint:
+  name: ieGeek Local • PIR wake notification
+  description: >
+    Select Wake report for PIR wakes or Live view motion for motion during
+    streaming. Create one automation per event type. Choose Last NAS clip
+    from the same camera. Live view alerts skip the clip wait.
+  domain: automation
+  input:
+    wake:
+      name: Wake report or Live view motion
+      selector:
+        entity:
+          filter:
+            - integration: iegeek
+              domain: event
+    clip:
+      name: Last NAS clip
+      selector:
+        entity:
+          filter:
+            - integration: iegeek
+              domain: sensor
+              device_class: timestamp
+    alert_conditions:
+      name: When to notify
+      description: >
+        Optional. Add a time window, weekdays, a schedule helper, or a
+        presence condition. All must pass when the wake arrives. This
+        only filters alerts. Detection and recording continue.
+      default: []
+      selector:
+        condition: {}
+    panel:
+      name: Show in Home Assistant notifications
+      description: Turn off for phone-only alerts after choosing an additional action.
+      default: true
+      selector:
+        boolean: {}
+    extra_actions:
+      name: Additional notification actions
+      description: >
+        Optional. For phone alerts choose your own notification action.
+        Use {{ alert_title }} and {{ alert_message }} in its fields.
+        The variables alert_id, report and clip_ready are also available.
+      default: []
+      selector:
+        action: {}
+    seconds:
+      name: Maximum wait for recording
+      default: 30
+      selector:
+        number:
+          min: 0
+          max: 120
+          unit_of_measurement: s
+
+mode: parallel
+max: 20
+triggers:
+  - trigger: state
+    entity_id: !input wake
+    not_to: [unknown, unavailable]
+variables:
+  show_panel: !input panel
+  clip_entity: !input clip
+  report: "{{ trigger.to_state.attributes }}"
+  live_motion: "{{ report.get('event_type') == 'live_pir' }}"
+conditions:
+  - condition: template
+    value_template: >
+      {{ (live_motion and as_timestamp(report.get('registered_at'), none) is not none
+          and (trigger.from_state is none or
+               trigger.from_state.attributes.get('registered_at') != report.registered_at))
+         or (report.get('event_type') == 'pir_wake' and report.sequence is integer
+         and as_timestamp(report.observed_at, none) is not none
+         and (trigger.from_state is none or
+              trigger.from_state.attributes.get('observed_at') != report.observed_at or
+              trigger.from_state.attributes.get('sequence') != report.sequence)) }}
+  - condition: and
+    conditions: !input alert_conditions
+actions:
+  - wait_template: >
+      {{ live_motion or (state_attr(clip_entity, 'sequence') == report.sequence and
+         as_timestamp(state_attr(clip_entity, 'observed_at') or states(clip_entity), none)
+         == as_timestamp(report.observed_at)) }}
+    timeout:
+      seconds: !input seconds
+  - variables:
+      clip_ready: "{{ not live_motion and wait.completed }}"
+      alert_id: >-
+        iegeek_{{ trigger.entity_id }}_{{ as_timestamp(report.registered_at) if live_motion
+        else report.sequence ~ '_' ~ as_timestamp(report.observed_at) }}
+      alert_title: "{{ 'Live motion' if live_motion else 'PIR wake' }} · {{ trigger.to_state.name }}"
+      alert_message: >-
+        {% if live_motion %}
+          PIR motion detected during live view at {{ as_local(as_datetime(trigger.to_state.state)) }}.
+          Check the SD timeline after recording finishes.
+        {% else %}
+          Report #{{ report.sequence }} at {{ as_local(as_datetime(report.observed_at)) }}.
+          {% if wait.completed %}
+            Open Media → ieGeek recordings → Event {{ report.sequence }} for the NAS clip.
+          {% else %}
+            No matching NAS clip was seen before the deadline.
+          {% endif %}
+        {% endif %}
+  - if: "{{ show_panel }}"
+    then:
+      - action: persistent_notification.create
+        data:
+          notification_id: "{{ alert_id }}"
+          title: "{{ alert_title }}"
+          message: "{{ alert_message }}"
+  - sequence: !input extra_actions

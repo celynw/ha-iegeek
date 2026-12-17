@@ -1,0 +1,24 @@
+{
+  "domain": "iegeek",
+  "name": "ieGeek Local",
+  "categories": [
+    "security_safety.cameras"
+  ],
+  "codeowners": [
+    "@celynw"
+  ],
+  "config_flow": true,
+  "connectivity": [
+    "network"
+  ],
+  "dependencies": [
+    "http",
+    "media_source",
+    "stream"
+  ],
+  "documentation": "https://github.com/celynw/ha-iegeek#readme",
+  "integration_type": "device",
+  "iot_class": "local_polling",
+  "issue_tracker": "https://github.com/celynw/ha-iegeek/issues",
+  "version": "0.1.0"
+}
