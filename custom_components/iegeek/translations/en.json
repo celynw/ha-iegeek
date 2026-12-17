@@ -40,6 +40,10 @@
         "name": "Requested nighttime human detection",
         "state": {"enabled": "Enabled", "disabled": "Disabled"}
       },
+      "general_motion": {
+        "name": "Requested general motion detection",
+        "state": {"enabled": "Enabled", "disabled": "Disabled"}
+      },
       "human_precision": {"name": "Requested human detection precision"},
       "pir_sensitivity": {"name": "Requested PIR sensitivity"},
       "sd_duration": {

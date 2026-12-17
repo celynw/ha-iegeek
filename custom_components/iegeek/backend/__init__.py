@@ -210,7 +210,9 @@ class LocalBackend:
         firmware = reply.get("firmware_version")
         firmware = firmware.strip() if isinstance(firmware, str) and firmware.isprintable() else None
         prefs = reply.get("startup_preferences")
-        if not isinstance(prefs, dict) or set(prefs) not in ({"pir_sensitivity", "sd_duration"}, set(OPTIONS)) or any(
+        # Older routers advertise only the original two or six preferences.
+        supported = ({"pir_sensitivity", "sd_duration"}, set(OPTIONS) - {"general_motion"}, set(OPTIONS))
+        if not isinstance(prefs, dict) or set(prefs) not in supported or any(
             value is not None and (not isinstance(value, str) or value not in OPTIONS[key])
             for key, value in prefs.items()
         ):

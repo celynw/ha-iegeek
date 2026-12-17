@@ -8,8 +8,9 @@ HUMAN_FIELDS = {
     "human_night": "173",
     "human_precision": "224",
 }
-KEYS = {"pir_sensitivity": "151", "sd_duration": "105", **HUMAN_FIELDS}
+KEYS = {"pir_sensitivity": "151", "sd_duration": "105", "general_motion": "106", **HUMAN_FIELDS}
 OPTIONS = {
+    "general_motion": {"disabled": 0, "enabled": 1},
     "pir_sensitivity": {str(n): n for n in range(1, 11)},
     "sd_duration": {"ten_seconds": 5, "twenty_seconds": 3},
     "human_detection": {"disabled": 0, "enabled": 1},

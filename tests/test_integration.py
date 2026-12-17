@@ -977,9 +977,9 @@ async def test_requested_settings(hass, tmp_path, backend, monkeypatch):
 
 
 
-async def test_opt_in_human_requests(hass, tmp_path, backend, monkeypatch):
+async def test_opt_in_detection_requests(hass, tmp_path, backend, monkeypatch):
     monkeypatch.setattr("custom_components.iegeek.local_probe_command", lambda directory: ("fixture",))
-    human = {"human_detection": "enabled", "human_day": "enabled",
+    human = {"general_motion": "enabled", "human_detection": "enabled", "human_day": "enabled",
              "human_night": "disabled", "human_precision": "3"}
     backend.preferences = {"pir_sensitivity": "6", "sd_duration": "ten_seconds", **human}
     entry = await configure(hass, tmp_path)
@@ -997,6 +997,10 @@ async def test_opt_in_human_requests(hass, tmp_path, backend, monkeypatch):
         "entity_id": targets["human_night"], "option": "enabled",
     }, blocking=True)
     assert hass.states.get(targets["human_night"]).state == "enabled"
+    await hass.services.async_call("select", "select_option", {
+        "entity_id": targets["general_motion"], "option": "disabled",
+    }, blocking=True)
+    assert hass.states.get(targets["general_motion"]).state == "disabled"
     assert backend.preferences["pir_sensitivity"] == "6"
     assert await hass.config_entries.async_unload(entry.entry_id)
 

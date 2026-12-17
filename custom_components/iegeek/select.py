@@ -5,7 +5,7 @@ from homeassistant.exceptions import HomeAssistantError
 
 from .backend import BackendProtocolError, BackendUnavailable
 from .backend.recording import save_seconds
-from .backend.startup import HUMAN_FIELDS, OPTIONS
+from .backend.startup import OPTIONS
 
 from .entity import IeGeekEntity, NasPreference
 
@@ -26,7 +26,7 @@ class StartupPreference(IeGeekEntity, SelectEntity):
         super().__init__(entry, key)
         self._attr_translation_key = key
         self._attr_options = list(OPTIONS[key])
-        self._attr_entity_registry_enabled_default = key not in HUMAN_FIELDS
+        self._attr_entity_registry_enabled_default = key in {"pir_sensitivity", "sd_duration"}
 
     @property
     def available(self):
