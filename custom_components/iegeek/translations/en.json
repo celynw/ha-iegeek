@@ -1,17 +1,9 @@
 {
   "config": {
     "step": {
-      "user": {
-        "title": "How do you want to use your camera?",
-        "description": "**Live video** needs a paired camera, a private camera profile file and internet access. **Local service** adds recordings and settings if you already run the separate ieGeek service.\n\nIf you have neither the file nor the service, keep your camera paired and cancel setup. This integration cannot pair a new camera or set up a dedicated Wi-Fi adapter yet.",
-        "menu_options": {
-          "paired": "Watch live video on my Wi-Fi (experimental)",
-          "service": "Connect to my existing ieGeek camera service"
-        }
-      },
       "paired": {
-        "title": "Watch live video on your Wi-Fi",
-        "description": "For a camera already paired to a UK account on the EU service. Home Assistant and the camera need internet access so ieGeek can wake the camera and start each session. Video travels directly over your local network.\n\nThis option provides live video only. Setup checks your profile file. Open the camera after setup to test playback.",
+        "title": "Live video on your existing Wi-Fi (experimental)",
+        "description": "Keep your camera paired with your UK ieGeek account. This preview needs a private `device_info.json` file on Home Assistant. If you only have the phone app, cancel setup for now. The integration cannot fetch the file yet. Do not reset your camera.\n\nHome Assistant and the camera need internet access to start each session. Video travels directly over your local network. This setup provides live video only. Open the camera after setup to test playback.",
         "data": {
           "profile_path": "Camera profile file",
           "bind_ip": "Home Assistant IP address",

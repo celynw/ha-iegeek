@@ -14,15 +14,20 @@ from .paired import InvalidAddress, load_profile
 
 
 class IeGeekConfigFlow(ConfigFlow, domain=DOMAIN):
-    """Configure either the service path or a paired live camera."""
+    """Set up live video and retain the development service fixture."""
 
     VERSION = 1
-    live_options = ("paired", "service")
+    live_options = ("paired",)
 
     async def async_step_user(self, user_input=None):
-        if user_input is None and find_spec(f"{__package__}.runtime"):
+        # The lab harness supplies a service directory programmatically.
+        if (user_input and CONF_PRIVATE_DIRECTORY in user_input) or not find_spec(
+            f"{__package__}.runtime"
+        ):
+            return await self.async_step_service(user_input)
+        if user_input is None and len(self.live_options) > 1:
             return self.async_show_menu(step_id="user", menu_options=list(self.live_options))
-        return await self.async_step_service(user_input)
+        return await self.async_step_paired(user_input)
 
     async def _create_live(self, settings, config):
         await self.async_set_unique_id("camera:" + config["device"]["deviceUUID"])

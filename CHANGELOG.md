@@ -4,6 +4,11 @@ We follow [Semantic Versioning](https://semver.org/). During initial development
 minor versions introduce features or breaking changes. Patch versions contain
 backward-compatible fixes. Breaking changes will include upgrade instructions.
 
+## 0.3.2
+
+- Open the Wi-Fi live video form directly. New users no longer see the development service as a setup option.
+- Keep existing service entries working and explain when a paired camera profile is still required.
+
 ## 0.3.1
 
 - Explain which setup option provides live video and which requires an existing camera service.

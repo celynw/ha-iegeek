@@ -3,12 +3,16 @@
 Unofficial Home Assistant integration for the ieGeek ZS-GX3S battery camera.
 Development target: firmware `6.1.2.20250215`.
 
-**Experimental preview.** Keep the camera paired. Choose an existing
-local camera service for recorder and settings features, or a paired
-camera profile for live video on the same LAN.
+**Experimental live video on existing Wi-Fi.** Start with a camera
+already paired to your ieGeek account. No separate camera service or
+extra hardware is required. This preview still needs a private camera
+profile file. If you only have the phone app, keep your camera paired
+and wait for account setup. Do not reset it.
 
-If you have only the camera and the phone app, keep the camera paired.
-The integration cannot create a profile or manage a spare Wi-Fi adapter yet.
+A second route using a dedicated Wi-Fi adapter is under investigation.
+The integration cannot create a camera network or pair a new camera
+offline. Offline daily operation after pairing and fully offline setup
+are separate goals.
 
 ## Standalone live video on Home Assistant OS
 
@@ -25,8 +29,7 @@ to the camera LAN address. Leave stream preload off to conserve battery.
    for example at `/config/iegeek/device_info.json`. It needs the fields
    `serial_number`, `device_id`, `owner_user_id` and `host_key`. Keep it
    private, including backups. Pairing again can change the key.
-3. In **Settings → Devices & services**, add **ieGeek Local**. Choose
-   **Watch live video on my Wi-Fi**, enter the absolute profile path,
+3. In **Settings → Devices & services**, add **ieGeek Local**. Enter the absolute profile path,
    the Home Assistant LAN IPv4 address and the camera LAN IPv4 address.
 4. Open **ieGeek live** to request video. Setup checks the local profile
    only. Standalone playback has been tested in a controlled Core setup.
@@ -38,46 +41,12 @@ The bundled media engine includes patched CloudPlus code under its
 See the [changelog](https://github.com/celynw/ha-iegeek/blob/main/CHANGELOG.md)
 for changes and upgrade notes.
 
-## What works with a compatible backend
+## Existing development installations
 
-- Read camera availability, battery, signal and wake reports.
-- Browse saved snapshots and event clips, including PIR history.
-- With the media producer, start live view, capture snapshots, browse SD
-  recordings, request night vision and adjust detection preferences.
-- Configure local recording preferences and draw a Human Alarm Area.
-
-A PIR report is a motion event. The integration does not infer that a person
-is present. Some controls show a request or acknowledgment because camera
-readback is unreliable. Battery cameras can take time to wake. Live view,
-SD playback and active setting requests share a single media session.
-
-## Installation for existing backend operators
-
-Use Linux and Home Assistant Core 2026.10.4 or newer. The test suite uses
-Python 3.14. Use a trusted backend operated on the same host, one data
-directory per camera. The Home Assistant process must have permission to
-connect to the backend's `camera_local_control.sock` and read its
-`snapshots/` and `recordings/` directories. Preference changes need write
-access to the data directory. Do not expose the socket on the network.
-
-1. Copy `custom_components/iegeek/` into the Home Assistant configuration
-   folder under `custom_components/`. The backend client is bundled.
-2. For optional active controls, set `IEGEEK_BACKEND_ROOT` in the Home
-   Assistant service environment to an absolute, trusted installation
-   directory containing `.venv/bin/python`, `run_local_stream_probe.py` and
-   the corresponding `private/` data directory. Install FFmpeg. Only point
-   this at software you trust to run as the Home Assistant user. Leaving
-   it unset disables the media launcher.
-3. Restart Home Assistant. In **Settings → Devices & services**, add
-   **ieGeek Local**. Choose **Connect to my existing ieGeek camera service** and enter the absolute data directory containing the
-   socket. With the optional launcher this is the installation's
-   `private/` directory.
-
-The component does not provision devices, supply credentials or configure
-network routes. An existing backend can use local daily operation. Pairing
-and recovery may still require vendor access. The optional firmware query
-explicitly runs the backend's `check_firmware.py` and contacts the vendor.
-No firmware is installed.
+The separate local service is a development tool. Existing service
+entries continue to work, including their recorder and settings features.
+New installations open the live video form directly. The following
+dashboard and notification features apply only to development entries.
 
 ## Optional dashboard and alerts
 
