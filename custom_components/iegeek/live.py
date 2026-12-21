@@ -9,9 +9,11 @@ from .backend.live import open_live_capture
 
 
 class LiveSource:
-    def __init__(self, command: tuple[str, ...], coordinator):
+    def __init__(self, command, coordinator=None, *, capture=open_live_capture, first_timeout=25):
         self._coordinator = coordinator
         self._command = command
+        self._capture = capture
+        self._first_timeout = first_timeout
         self._path = f"/live/{secrets.token_urlsafe(24)}"
         self._runner = None
         self._url = None
@@ -56,8 +58,8 @@ class LiveSource:
             raise web.HTTPServiceUnavailable()
         self._request = asyncio.current_task()
         try:
-            async with open_live_capture(self._command) as media:
-                async with asyncio.timeout(25):
+            async with self._capture(self._command) as media:
+                async with asyncio.timeout(self._first_timeout):
                     chunk = await media.read(65536)
                 if not chunk:
                     raise web.HTTPServiceUnavailable()
@@ -66,15 +68,29 @@ class LiveSource:
                     "Cache-Control": "no-store",
                 })
                 await response.prepare(request)
-                self._coordinator.live_session = object()
+                if self._coordinator is not None:
+                    self._coordinator.live_session = object()
                 try:
                     while chunk:
                         await response.write(chunk)
                         chunk = await media.read(65536)
                     return response
                 finally:
-                    self._coordinator.live_session = None
-        except (TimeoutError, FileNotFoundError, PermissionError) as exc:
+                    if self._coordinator is not None:
+                        self._coordinator.live_session = None
+        except (TimeoutError, ConnectionError, FileNotFoundError, PermissionError) as exc:
             raise web.HTTPServiceUnavailable() from exc
         finally:
             self._request = None
+
+
+async def close_stream(stream, source):
+    """Release the loopback listener, HLS providers and idle timers."""
+    if stream is not None:
+        stream.dynamic_stream_settings.preload_stream = False
+    if source is not None:
+        await source.close()
+    if stream is not None:
+        for provider in stream.outputs().values():
+            await stream.remove_provider(provider)
+        await stream.stop()

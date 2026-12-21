@@ -10,7 +10,7 @@ from .backend.live import live_capture_command
 
 from .const import DOMAIN
 from .entity import IeGeekEntity
-from .live import LiveSource
+from .live import LiveSource, close_stream
 
 
 def area_store(hass, entry_id):
@@ -90,15 +90,7 @@ class SavedSnapshot(IeGeekEntity, Camera):
 
     async def async_will_remove_from_hass(self):
         try:
-            stream = self.stream
-            if stream is not None:
-                stream.dynamic_stream_settings.preload_stream = False
-            if self._live_source is not None:
-                await self._live_source.close()
-            if stream is not None:
-                for provider in stream.outputs().values():
-                    await stream.remove_provider(provider)
-                await stream.stop()
+            await close_stream(self.stream, self._live_source)
         finally:
             await super().async_will_remove_from_hass()
 
