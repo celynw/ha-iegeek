@@ -4,7 +4,7 @@ We follow [Semantic Versioning](https://semver.org/). During initial development
 minor versions introduce features or breaking changes. Patch versions contain
 backward-compatible fixes. Breaking changes will include upgrade instructions.
 
-## 0.2.0 (unreleased)
+## 0.2.0
 
 This developer preview requires an existing local camera service. Fresh
 Home Assistant OS installations cannot connect directly to a camera yet.
