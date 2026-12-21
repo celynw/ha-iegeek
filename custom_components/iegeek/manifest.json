@@ -20,5 +20,8 @@
   "integration_type": "device",
   "iot_class": "local_polling",
   "issue_tracker": "https://github.com/celynw/ha-iegeek/issues",
+  "requirements": [
+    "pycryptodome==3.23.0"
+  ],
   "version": "0.2.0"
 }

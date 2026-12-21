@@ -5,3 +5,4 @@ PyTurboJPEG==1.8.3
 av==19.0.2
 # This Core fixture patches habluetooth.util.recover_adapter.
 habluetooth==9.0.0
+pycryptodome==3.23.0
