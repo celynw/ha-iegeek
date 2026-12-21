@@ -1,5 +1,6 @@
-"""Connect a Home Assistant entry to a local ieGeek backend."""
+"""Choose the camera connection available in this build."""
 
+from importlib.util import find_spec
 from pathlib import Path
 
 import voluptuous as vol
@@ -9,14 +10,41 @@ from homeassistant.config_entries import ConfigFlow
 from .backend import BackendProtocolError, BackendUnavailable, LocalBackend
 
 from .const import CONF_PRIVATE_DIRECTORY, DOMAIN
+from .paired import load_profile
 
 
 class IeGeekConfigFlow(ConfigFlow, domain=DOMAIN):
-    """Configure the NAS path visible to Home Assistant."""
+    """Configure either the service path or a paired live camera."""
 
     VERSION = 1
+    live_options = ("paired", "service")
 
     async def async_step_user(self, user_input=None):
+        if user_input is None and find_spec(f"{__package__}.runtime"):
+            return self.async_show_menu(step_id="user", menu_options=list(self.live_options))
+        return await self.async_step_service(user_input)
+
+    async def _create_live(self, settings, config):
+        await self.async_set_unique_id("camera:" + config["device"]["deviceUUID"])
+        self._abort_if_unique_id_configured()
+        return self.async_create_entry(title="ieGeek live (vendor signaling)",
+                                       data={"vendor_live": settings})
+
+    async def async_step_paired(self, user_input=None):
+        errors = {}
+        if user_input is not None:
+            try:
+                config = await self.hass.async_add_executor_job(load_profile, user_input)
+            except (OSError, ValueError, ImportError):
+                errors["base"] = "invalid_profile"
+            else:
+                return await self._create_live(dict(user_input), config)
+        schema = vol.Schema({vol.Required(key): str for key in
+                             ("profile_path", "bind_ip", "camera_ip")})
+        return self.async_show_form(step_id="paired", errors=errors,
+            data_schema=self.add_suggested_values_to_schema(schema, user_input))
+
+    async def async_step_service(self, user_input=None):
         errors = {}
         if user_input is not None:
             path = Path(user_input[CONF_PRIVATE_DIRECTORY])
@@ -40,6 +68,6 @@ class IeGeekConfigFlow(ConfigFlow, domain=DOMAIN):
 
         schema = vol.Schema({vol.Required(CONF_PRIVATE_DIRECTORY): str})
         return self.async_show_form(
-            step_id="user", data_schema=self.add_suggested_values_to_schema(schema, user_input),
+            step_id="service", data_schema=self.add_suggested_values_to_schema(schema, user_input),
             errors=errors,
         )

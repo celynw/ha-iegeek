@@ -2,6 +2,22 @@
   "config": {
     "step": {
       "user": {
+        "title": "Choose a camera connection",
+        "menu_options": {
+          "paired": "Paired camera on existing Wi-Fi (experimental)",
+          "service": "Existing local camera service"
+        }
+      },
+      "paired": {
+        "title": "Live video with vendor signaling",
+        "description": "For an already paired GB camera on the EU service. Viewing uses vendor wake, signaling and TURN allocation. Video travels directly over your LAN. Setup checks the local file only. Keep it outside www and reserve both LAN addresses.",
+        "data": {
+          "profile_path": "Absolute path to private device_info.json",
+          "bind_ip": "Home Assistant LAN IPv4 address",
+          "camera_ip": "Camera LAN IPv4 address"
+        }
+      },
+      "service": {
         "title": "Connect to the ieGeek local backend",
         "description": "This preview requires a separate ieGeek camera service already running on the same host. Installing the integration alone on Home Assistant OS does not start that service. If you only have a camera, cancel setup and keep it paired.",
         "data_description": {
@@ -13,6 +29,7 @@
       }
     },
     "error": {
+      "invalid_profile": "Check the paired profile, runtime installation and two distinct private IPv4 addresses.",
       "cannot_connect": "Check that the camera service is running and Home Assistant can access camera_local_control.sock in this folder.",
       "invalid_path": "Enter an absolute path visible to Home Assistant."
     },
