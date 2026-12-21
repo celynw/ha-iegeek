@@ -3,23 +3,34 @@
 Unofficial Home Assistant integration for the ieGeek ZS-GX3S battery camera.
 Development target: firmware `6.1.2.20250215`.
 
-**Developer preview.** This repository contains the Home Assistant client
-for an existing local camera backend. It does not include the camera router,
-pairing tools, recorder or media producer. There is no standalone installation
-for a new camera yet. Keep an existing camera paired.
+**Experimental preview.** Keep the camera paired. Choose an existing
+local camera service for recorder and settings features, or a paired
+camera profile for live video on the same LAN.
 
-## Can I use this on Home Assistant OS?
+## Standalone live video on Home Assistant OS
 
-If you have a camera and a fresh Home Assistant OS installation, **stop here**.
-Installing this integration through HACS gives you the client only. There is
-no service folder to select until a compatible camera service is running.
-Creating a folder, entering the camera IP or resetting the camera will not
-complete setup.
+This path requires an already paired GB camera on the EU service, FFmpeg,
+and a private profile from the owner account. The profile is an advanced
+prerequisite. This build cannot retrieve it or pair a factory-reset camera.
+The camera and Home Assistant need internet access for vendor signaling
+and a temporary TURN allocation. The media client restricts its UDP traffic
+to the camera LAN address. Leave stream preload off to conserve battery.
 
-An existing installation can operate locally with camera internet access
-blocked. Initial pairing without the vendor has not been demonstrated.
-The camera must also be routed to the local service. Sharing a Wi-Fi network
-with Home Assistant alone does not establish that route.
+1. Reserve both LAN addresses. Allow direct UDP between the camera and
+   Home Assistant. Install the component and restart Home Assistant.
+2. Place the profile JSON outside the web directory and component tree,
+   for example at `/config/iegeek/device_info.json`. It needs the fields
+   `serial_number`, `device_id`, `owner_user_id` and `host_key`. Keep it
+   private, including backups. Pairing again can change the key.
+3. In **Settings → Devices & services**, add **ieGeek Local**. Choose
+   **Paired camera on existing Wi-Fi**, enter the absolute profile path,
+   the Home Assistant LAN IPv4 address and the camera LAN IPv4 address.
+4. Open **ieGeek live** to request video. Setup checks the local profile
+   only. Standalone playback has been tested in a controlled Core setup.
+   Ordinary home-router startup and HA OS deployment remain unverified.
+
+The bundled media engine includes patched CloudPlus code under its
+[MIT notice](custom_components/iegeek/runtime/CloudPlus-LICENSE).
 
 See the [changelog](https://github.com/celynw/ha-iegeek/blob/main/CHANGELOG.md)
 for changes and upgrade notes.
@@ -55,7 +66,7 @@ access to the data directory. Do not expose the socket on the network.
    this at software you trust to run as the Home Assistant user. Leaving
    it unset disables the media launcher.
 3. Restart Home Assistant. In **Settings → Devices & services**, add
-   **ieGeek Local**. Enter the absolute data directory containing the
+   **ieGeek Local**. Choose **Existing local camera service** and enter the absolute data directory containing the
    socket. With the optional launcher this is the installation's
    `private/` directory.
 
@@ -101,4 +112,4 @@ vendor login. Keep configuration files, credentials and real media outside
 the checkout. Redact identifiers and paths from any diagnostic reports.
 
 This project is independent of ieGeek and Home Assistant. It includes no
-vendor APK, firmware, bundled cloud client or vendor artwork.
+vendor APK, firmware, account login client or vendor artwork.
