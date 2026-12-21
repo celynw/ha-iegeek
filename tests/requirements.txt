@@ -3,3 +3,5 @@ pytest-homeassistant-custom-component==0.13.375
 PyTurboJPEG==1.8.3
 # Use the next available fix release for the yanked Core 2026.10.4 pin.
 av==19.0.2
+# This Core fixture patches habluetooth.util.recover_adapter.
+habluetooth==9.0.0
