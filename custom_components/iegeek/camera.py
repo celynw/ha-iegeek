@@ -18,6 +18,12 @@ def area_store(hass, entry_id):
 
 
 async def async_setup_entry(hass, entry, async_add_entities):
+    if "vendor_live" in entry.data:
+        from .direct import DirectCamera, load_runtime
+
+        runtime = await hass.async_add_executor_job(load_runtime)
+        async_add_entities([DirectCamera(entry, runtime)])
+        return
     command = await hass.async_add_executor_job(
         live_capture_command, entry.runtime_data.backend.directory,
     )

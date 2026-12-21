@@ -46,7 +46,7 @@ def _sd_video(entry_id, clip):
 
 def _sd_card(hass, entry_id):
     entry = hass.config_entries.async_get_entry(entry_id)
-    if entry in hass.config_entries.async_loaded_entries(DOMAIN):
+    if entry in hass.config_entries.async_loaded_entries(DOMAIN) and "vendor_live" not in entry.data:
         return entry.runtime_data.sd_card
     return None
 
@@ -68,7 +68,7 @@ async def _find_recording(hass, entry_id, recording):
     if match is None:
         return None
     entry = hass.config_entries.async_get_entry(entry_id)
-    if entry in hass.config_entries.async_loaded_entries(DOMAIN):
+    if entry in hass.config_entries.async_loaded_entries(DOMAIN) and "vendor_live" not in entry.data:
         runtime = entry.runtime_data
         try:
             media = await hass.async_add_executor_job(runtime.backend.saved_clip, int(match[1]))
@@ -112,6 +112,8 @@ class IeGeekMediaSource(MediaSource):
         children = []
         sd_folders = []
         for entry in self.hass.config_entries.async_loaded_entries(DOMAIN):
+            if "vendor_live" in entry.data:
+                continue
             runtime = entry.runtime_data
             try:
                 clips = await self.hass.async_add_executor_job(runtime.backend.saved_clips)

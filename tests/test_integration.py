@@ -1053,3 +1053,61 @@ async def test_human_area_actions(hass, tmp_path, backend, monkeypatch, hass_cli
     assert sent == [({"set_human_area": area}, human_area.encode_area(area)),
                     ({"set_human_area": []}, "[]")]
     assert await hass.config_entries.async_unload(entry.entry_id)
+
+
+@pytest.mark.usefixtures("socket_enabled")
+async def test_vendor_live_entry(hass, monkeypatch):
+    from contextlib import asynccontextmanager
+    from unittest.mock import Mock
+
+    from pytest_homeassistant_custom_component.common import MockConfigEntry
+    from custom_components.iegeek import direct
+
+    socket_allow_hosts(["127.0.0.1"], allow_unix_socket=True)
+    opened = asyncio.Event()
+    closed = asyncio.Event()
+    transport = Mock()
+    frames = await asyncio.to_thread(subprocess.check_output, [
+        "ffmpeg", "-v", "error", "-f", "lavfi", "-i", "testsrc2=size=320x240",
+        "-frames:v", "35", "-c:v", "libx264", "-tune", "zerolatency",
+        "-bf", "0", "-f", "h264", "pipe:1",
+    ])
+
+    @asynccontextmanager
+    async def connect(host, port, camera_id, profile):
+        assert camera_id == "fixture"
+        opened.set()
+        try:
+            yield Mock(session=Mock(status="dormancy"))
+        finally:
+            closed.set()
+
+    async def stream(connection, lan, device, *, on_video):
+        assert lan is transport.return_value
+        await asyncio.to_thread(on_video, frames, 0)
+        await asyncio.Future()
+
+    monkeypatch.setattr(direct, "load_profile", lambda settings: settings)
+    monkeypatch.setattr(direct, "resolve", lambda: ("fixture.invalid", 1234))
+    monkeypatch.setattr(direct, "load_runtime", lambda: (connect, transport, stream))
+    entry = MockConfigEntry(domain=DOMAIN, unique_id="camera:fixture", data={
+        "vendor_live": {"device": {"deviceUUID": "fixture"}, "profile": {},
+                        "host": "fixture.invalid", "port": 1234,
+                        "bind_ip": "192.0.2.1", "camera_ip": "192.0.2.2"},
+    })
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    url = await camera.async_get_stream_source(hass, entity_id(hass, entry, "camera", "live"))
+    assert not opened.is_set()
+    async with asyncio.timeout(12), ClientSession() as client, client.get(url) as response:
+        assert response.status == 200
+        data = await response.content.readexactly(188 * 200)
+        assert await hass.config_entries.async_unload(entry.entry_id)
+        await closed.wait()
+    transport.return_value.close.assert_called_once()
+    decoded = await asyncio.to_thread(subprocess.run, [
+        "ffmpeg", "-v", "error", "-f", "mpegts", "-i", "pipe:0", "-frames:v", "1",
+        "-f", "rawvideo", "-pix_fmt", "yuv420p", "pipe:1",
+    ], input=data, capture_output=True, check=True)
+    assert len(decoded.stdout) == 320 * 240 * 3 // 2
