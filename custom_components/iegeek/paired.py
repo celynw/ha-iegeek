@@ -5,6 +5,10 @@ import json
 from pathlib import Path
 
 
+class InvalidAddress(ValueError):
+    """Identify the form field without including its value."""
+
+
 def load_profile(settings):
     from .runtime._cloudplus.identity import format_sn
     from .runtime.vendor_transport import registration
@@ -14,7 +18,9 @@ def load_profile(settings):
         data = settings["identity"]
     else:
         path = Path(settings["profile_path"])
-        if not path.is_absolute() or not path.is_file() or path.stat().st_size > 1048576:
+        if not path.is_absolute() or not path.is_file():
+            raise FileNotFoundError
+        if path.stat().st_size > 1048576:
             raise ValueError
         data = json.loads(path.read_text(encoding="utf-8"))
     if not isinstance(data, dict):
@@ -43,10 +49,16 @@ def resolve():
 
 
 def validate_addresses(settings):
-    addresses = [IPv4Address(settings[k]) for k in ("bind_ip", "camera_ip")]
-    if addresses[0] == addresses[1] or any(
-        not addr.is_private or addr.is_loopback or addr.is_unspecified
-        or addr.is_multicast or addr.is_reserved for addr in addresses
-    ):
-        raise ValueError
+    addresses = []
+    for field in ("bind_ip", "camera_ip"):
+        try:
+            addr = IPv4Address(settings[field])
+        except ValueError:
+            raise InvalidAddress(field, "invalid_ip") from None
+        if (not addr.is_private or addr.is_loopback or addr.is_unspecified
+                or addr.is_multicast or addr.is_reserved):
+            raise InvalidAddress(field, "invalid_ip")
+        addresses.append(addr)
+    if addresses[0] == addresses[1]:
+        raise InvalidAddress("camera_ip", "same_ip")
     return addresses

@@ -10,7 +10,7 @@ from homeassistant.config_entries import ConfigFlow
 from .backend import BackendProtocolError, BackendUnavailable, LocalBackend
 
 from .const import CONF_PRIVATE_DIRECTORY, DOMAIN
-from .paired import load_profile
+from .paired import InvalidAddress, load_profile
 
 
 class IeGeekConfigFlow(ConfigFlow, domain=DOMAIN):
@@ -35,8 +35,15 @@ class IeGeekConfigFlow(ConfigFlow, domain=DOMAIN):
         if user_input is not None:
             try:
                 config = await self.hass.async_add_executor_job(load_profile, user_input)
-            except (OSError, ValueError, ImportError):
-                errors["base"] = "invalid_profile"
+            except InvalidAddress as err:
+                field, reason = err.args
+                errors[field] = reason
+            except OSError:
+                errors["profile_path"] = "profile_unreadable"
+            except ValueError:
+                errors["profile_path"] = "invalid_profile"
+            except ImportError:
+                errors["base"] = "runtime_missing"
             else:
                 return await self._create_live(dict(user_input), config)
         schema = vol.Schema({vol.Required(key): str for key in

@@ -2,26 +2,32 @@
   "config": {
     "step": {
       "user": {
-        "title": "Choose a camera connection",
+        "title": "How do you want to use your camera?",
+        "description": "**Live video** needs a paired camera, a private camera profile file and internet access. **Local service** adds recordings and settings if you already run the separate ieGeek service.\n\nIf you have neither the file nor the service, keep your camera paired and cancel setup. This integration cannot pair a new camera or set up a dedicated Wi-Fi adapter yet.",
         "menu_options": {
-          "paired": "Paired camera on existing Wi-Fi (experimental)",
-          "service": "Existing local camera service"
+          "paired": "Watch live video on my Wi-Fi (experimental)",
+          "service": "Connect to my existing ieGeek camera service"
         }
       },
       "paired": {
-        "title": "Live video with vendor signaling",
-        "description": "For an already paired GB camera on the EU service. Viewing uses vendor wake, signaling and TURN allocation. Video travels directly over your LAN. Setup checks the local file only. Keep it outside www and reserve both LAN addresses.",
+        "title": "Watch live video on your Wi-Fi",
+        "description": "For a camera already paired to a UK account on the EU service. Home Assistant and the camera need internet access so ieGeek can wake the camera and start each session. Video travels directly over your local network.\n\nThis option provides live video only. Setup checks your profile file. Open the camera after setup to test playback.",
         "data": {
-          "profile_path": "Absolute path to private device_info.json",
-          "bind_ip": "Home Assistant LAN IPv4 address",
-          "camera_ip": "Camera LAN IPv4 address"
+          "profile_path": "Camera profile file",
+          "bind_ip": "Home Assistant IP address",
+          "camera_ip": "Camera IP address"
+        },
+        "data_description": {
+          "profile_path": "Enter the full path on Home Assistant, e.g. `/config/iegeek/device_info.json`. The integration cannot download this file. It contains the private media key. Keep it outside `www`.",
+          "bind_ip": "Enter the local IPv4 address of the device running Home Assistant, without a port or http://.",
+          "camera_ip": "Find the camera in your router’s connected devices. Enter its IPv4 address and reserve both addresses so they stay the same."
         }
       },
       "service": {
-        "title": "Connect to the ieGeek local backend",
-        "description": "This preview requires a separate ieGeek camera service already running on the same host. Installing the integration alone on Home Assistant OS does not start that service. If you only have a camera, cancel setup and keep it paired.",
+        "title": "Connect to your existing ieGeek camera service",
+        "description": "Choose this only if you already run the separate ieGeek camera service on the same machine as Home Assistant. It provides camera status, motion history and saved recordings. Live video and settings depend on the service configuration.\n\nInstalling this integration does not install the service. The ieGeek phone app is separate.",
         "data_description": {
-          "private_directory": "Enter the full path as seen by Home Assistant to the folder containing camera_local_control.sock. Creating an empty folder will not work."
+          "private_directory": "Enter the full path to the service folder containing `camera_local_control.sock`. An empty folder will not work."
         },
         "data": {
           "private_directory": "Camera service data folder"
@@ -29,7 +35,11 @@
       }
     },
     "error": {
-      "invalid_profile": "Check the paired profile, runtime installation and two distinct private IPv4 addresses.",
+      "invalid_profile": "This file needs the camera serial number, device ID, owner ID and media key. Check that you selected the correct profile.",
+      "profile_unreadable": "Enter the full path to a readable profile file on Home Assistant. A path on your phone or computer will not work.",
+      "invalid_ip": "Enter a local IPv4 address without a port or web address.",
+      "same_ip": "Enter the camera’s own address. It must be different from the Home Assistant address.",
+      "runtime_missing": "The live video software is missing. Reinstall ieGeek Local and restart Home Assistant.",
       "cannot_connect": "Check that the camera service is running and Home Assistant can access camera_local_control.sock in this folder.",
       "invalid_path": "Enter an absolute path visible to Home Assistant."
     },

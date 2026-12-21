@@ -7,6 +7,9 @@ Development target: firmware `6.1.2.20250215`.
 local camera service for recorder and settings features, or a paired
 camera profile for live video on the same LAN.
 
+If you have only the camera and the phone app, keep the camera paired.
+The integration cannot create a profile or manage a spare Wi-Fi adapter yet.
+
 ## Standalone live video on Home Assistant OS
 
 This path requires an already paired GB camera on the EU service, FFmpeg,
@@ -23,7 +26,7 @@ to the camera LAN address. Leave stream preload off to conserve battery.
    `serial_number`, `device_id`, `owner_user_id` and `host_key`. Keep it
    private, including backups. Pairing again can change the key.
 3. In **Settings → Devices & services**, add **ieGeek Local**. Choose
-   **Paired camera on existing Wi-Fi**, enter the absolute profile path,
+   **Watch live video on my Wi-Fi**, enter the absolute profile path,
    the Home Assistant LAN IPv4 address and the camera LAN IPv4 address.
 4. Open **ieGeek live** to request video. Setup checks the local profile
    only. Standalone playback has been tested in a controlled Core setup.
@@ -66,7 +69,7 @@ access to the data directory. Do not expose the socket on the network.
    this at software you trust to run as the Home Assistant user. Leaving
    it unset disables the media launcher.
 3. Restart Home Assistant. In **Settings → Devices & services**, add
-   **ieGeek Local**. Choose **Existing local camera service** and enter the absolute data directory containing the
+   **ieGeek Local**. Choose **Connect to my existing ieGeek camera service** and enter the absolute data directory containing the
    socket. With the optional launcher this is the installation's
    `private/` directory.
 

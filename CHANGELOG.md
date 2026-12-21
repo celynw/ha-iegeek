@@ -4,6 +4,11 @@ We follow [Semantic Versioning](https://semver.org/). During initial development
 minor versions introduce features or breaking changes. Patch versions contain
 backward-compatible fixes. Breaking changes will include upgrade instructions.
 
+## 0.3.1
+
+- Explain which setup option provides live video and which requires an existing camera service.
+- Show the profile file and internet requirements before setup. Highlight the specific file or address that needs correcting.
+
 ## 0.3.0
 
 - Add experimental standalone live video using a private paired camera

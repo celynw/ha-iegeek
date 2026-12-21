@@ -55,8 +55,14 @@ async def check_player(hass, hass_client, hass_ws_client, settings, before_play=
     assert flow["type"] is FlowResultType.MENU
     step = await manager.flow.async_configure(flow["flow_id"], {"next_step_id": "paired"})
     assert step["step_id"] == "paired"
-    bad = await manager.flow.async_configure(step["flow_id"], dict(settings, camera_ip=settings["bind_ip"]))
-    assert bad["errors"] == {"base": "invalid_profile"}
+    for field, value, reason in (
+        ("camera_ip", settings["bind_ip"], "same_ip"),
+        ("bind_ip", "localhost:8123", "invalid_ip"),
+        ("camera_ip", "127.0.0.1", "invalid_ip"),
+        ("profile_path", "relative.json", "profile_unreadable"),
+    ):
+        bad = await manager.flow.async_configure(step["flow_id"], {**settings, field: value})
+        assert bad["errors"] == {field: reason}
     result = await manager.flow.async_configure(step["flow_id"], settings)
     assert result["type"] is FlowResultType.CREATE_ENTRY
     entry = result["result"]
