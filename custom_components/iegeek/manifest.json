@@ -14,6 +14,7 @@
   "dependencies": [
     "http",
     "media_source",
+    "network",
     "stream"
   ],
   "documentation": "https://github.com/celynw/ha-iegeek#readme",
