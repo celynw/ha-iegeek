@@ -35,7 +35,7 @@ async def test_owner_setup(hass, monkeypatch):
     manager = hass.config_entries
     flow = await manager.flow.async_init("iegeek", context={"source": config_entries.SOURCE_USER})
     step = await manager.flow.async_configure(flow["flow_id"], {"next_step_id": "owner"})
-    form = dict(email="fixture-user", password="temporary-password",
+    form = dict(email="@".join(("fixture", "example.invalid")), password="temporary-password",
                 bind_ip="192.0.2.10", camera_ip="192.0.2.11")
     failed = await manager.flow.async_configure(step["flow_id"], dict(form, camera_ip=form["bind_ip"]))
     assert failed["errors"] == {"camera_ip": "same_ip"}
