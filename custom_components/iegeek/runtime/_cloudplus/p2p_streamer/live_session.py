@@ -278,7 +278,8 @@ class LiveSessionMixin:
                     except OSError:
                         pass
 
-        kcp = KcpTunnel(_send_udp, recv_wnd=KCP_WND)
+        factory = getattr(self, "_tunnel_factory", KcpTunnel)
+        kcp = factory(_send_udp, recv_wnd=KCP_WND)
         licence_id = format_licence_id(str(self._sn_num))
         vvp_seq = 0
         last_heartbeat = 0.0
