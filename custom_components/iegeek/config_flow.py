@@ -5,7 +5,8 @@ from pathlib import Path
 
 import voluptuous as vol
 
-from homeassistant.config_entries import ConfigFlow
+from homeassistant.config_entries import ConfigFlow, OptionsFlowWithReload
+from homeassistant.core import callback
 
 from .backend import BackendProtocolError, BackendUnavailable, LocalBackend
 
@@ -18,6 +19,11 @@ class IeGeekConfigFlow(OwnerSetup, ConfigFlow, domain=DOMAIN):
     """Set up live video and retain the development service fixture."""
 
     VERSION = 1
+
+    @staticmethod
+    @callback
+    def async_get_options_flow(config_entry):
+        return PlaybackOptions()
 
     async def async_step_user(self, user_input=None):
         # The lab harness supplies a service directory programmatically.
@@ -87,3 +93,14 @@ class IeGeekConfigFlow(OwnerSetup, ConfigFlow, domain=DOMAIN):
             step_id="service", data_schema=self.add_suggested_values_to_schema(schema, user_input),
             errors=errors,
         )
+
+
+class PlaybackOptions(OptionsFlowWithReload):
+    async def async_step_init(self, user_input=None):
+        if "vendor_live" not in self.config_entry.data:
+            return self.async_abort(reason="not_standalone")
+        if user_input is not None:
+            return self.async_create_entry(title="", data=user_input)
+        return self.async_show_form(step_id="init", data_schema=vol.Schema({
+            vol.Required("use_hls", default=self.config_entry.options.get("use_hls", False)): bool,
+        }))

@@ -11,3 +11,4 @@ pycloudedge==0.4.0
 aiodhcpwatcher==1.2.7
 aiodiscover==3.3.2
 cached-ipaddress==1.1.2
+aiortc==1.18.0

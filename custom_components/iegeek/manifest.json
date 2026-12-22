@@ -30,8 +30,9 @@
   "iot_class": "local_polling",
   "issue_tracker": "https://github.com/celynw/ha-iegeek/issues",
   "requirements": [
+    "aiortc==1.18.0",
     "pycloudedge==0.4.0",
     "pycryptodome==3.23.0"
   ],
-  "version": "0.5.0"
+  "version": "0.6.0"
 }

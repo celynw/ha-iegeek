@@ -60,6 +60,17 @@ async def test_owner_setup(hass, monkeypatch):
     assert load_profile(entry.data["vendor_live"])["device"]["hostKey"] == "media-key"
     assert await manager.async_reload(entry.entry_id)
     assert len(attempts) == 3
+    from homeassistant.components.camera import StreamType
+    from homeassistant.components.camera.helper import get_camera_from_entity_id
+    from homeassistant.helpers import entity_registry
+    ids = entity_registry.async_entries_for_config_entry(entity_registry.async_get(hass), entry.entry_id)
+    camera_id, = [e.entity_id for e in ids if e.domain == "camera"]
+    assert len([e for e in ids if e.domain == "sensor"]) == 3
+    assert StreamType.WEB_RTC in get_camera_from_entity_id(hass, camera_id).camera_capabilities.frontend_stream_types
+    options = await manager.options.async_init(entry.entry_id)
+    await manager.options.async_configure(options["flow_id"], {"use_hls": True})
+    await hass.async_block_till_done()
+    assert StreamType.HLS in get_camera_from_entity_id(hass, camera_id).camera_capabilities.frontend_stream_types
     assert await manager.async_unload(entry.entry_id)
 
 

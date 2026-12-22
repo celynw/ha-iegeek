@@ -1,0 +1,155 @@
+"""Share one camera connection and forward compressed H.264 access units."""
+
+import asyncio
+from contextlib import asynccontextmanager
+import logging
+import re
+import time
+
+from .paired import load_profile
+
+_LOGGER = logging.getLogger(__name__)
+_START = re.compile(b"\\x00\\x00\\x01(.)", re.DOTALL)
+
+
+class Feed:
+    """A viewer starts on fresh parameter sets and a decodable keyframe."""
+
+    def __init__(self):
+        self.queue = asyncio.Queue(maxsize=6)
+        self.reset()
+
+    def reset(self):
+        while not self.queue.empty():
+            self.queue.get_nowait()
+        self.waiting = True
+
+    def push(self, frame, pts, key):
+        if self.queue.full():
+            self.reset()
+        if self.waiting and not key:
+            return
+        self.waiting = False
+        self.queue.put_nowait((frame, pts))
+
+
+class Relay:
+    """Keep consumers connected while replacing expired camera sessions."""
+
+    def __init__(self, settings, runtime, resolve):
+        self.settings = settings
+        self.runtime = runtime
+        self.resolve = resolve
+        self.feeds = set()
+        self.task = None
+        self.lock = asyncio.Lock()
+        self.closed = False
+        self.epoch = None
+        self.last_pts = -1
+        self.state = "idle"
+        self.reconnects = 0
+        self.first_frame_seconds = None
+        self.started = None
+        self.listeners = set()
+
+    def update(self, state):
+        self.state = state
+        for callback in tuple(self.listeners):
+            callback()
+
+    @asynccontextmanager
+    async def subscribe(self):
+        feed = Feed()
+        async with self.lock:
+            if self.closed:
+                raise ConnectionError
+            self.feeds.add(feed)
+            if self.task is None or self.task.done():
+                self.task = asyncio.create_task(self.run())
+        try:
+            yield feed.queue
+        finally:
+            async with self.lock:
+                self.feeds.discard(feed)
+                if not self.feeds:
+                    await self.stop()
+
+    async def stop(self):
+        if self.task:
+            self.task.cancel()
+            await asyncio.gather(self.task, return_exceptions=True)
+            self.task = None
+        self.update("idle")
+
+    async def close(self):
+        async with self.lock:
+            self.closed = True
+            await self.stop()
+
+    def publish(self, epoch, frame, captured):
+        if epoch is not self.epoch:
+            return
+        types = {m[1][0] & 31 for m in _START.finditer(frame)}
+        key = {5, 7, 8}.issubset(types)
+        if self.state != "live":
+            if not key:
+                return
+            if self.started is not None:
+                self.first_frame_seconds = round(captured - self.started, 2)
+            self.update("live")
+        # Use a continuous RTP clock even if a camera session restarts at zero.
+        self.last_pts = max(self.last_pts + 1, int(captured * 90000))
+        for feed in self.feeds:
+            feed.push(frame, self.last_pts, key)
+
+    async def run(self):
+        failures = 0
+        self.started = time.monotonic()
+        self.first_frame_seconds = None
+        self.reconnects = 0
+        while self.feeds:
+            self.update("connecting" if not self.reconnects else "reconnecting")
+            self.epoch = object()
+            try:
+                await self.session(self.epoch)
+            except Exception as exc:
+                _LOGGER.warning("Camera session ended during %s (%s)", self.state, type(exc).__name__)
+            finally:
+                self.epoch = None
+                for feed in self.feeds:
+                    feed.reset()
+            if self.state == "live":
+                self.started = None
+                failures = 0
+            else:
+                failures += 1
+            if failures >= 3:
+                self.update("unavailable")
+                for feed in self.feeds:
+                    feed.queue.put_nowait(None)
+                return
+            self.reconnects += 1
+            self.update("reconnecting")
+            await asyncio.sleep(0.25 if not failures else failures)
+
+    async def session(self, epoch):
+        connect, transport, stream = self.runtime
+        loop = asyncio.get_running_loop()
+        config = await asyncio.to_thread(load_profile, self.settings)
+        host, port = await asyncio.to_thread(self.resolve)
+        device = config["device"]
+        async with connect(host, port, device["deviceUUID"], config["profile"]) as connection:
+            async with asyncio.timeout(20):
+                while connection.session.status not in ("dormancy", "online"):
+                    await connection._wait("status")
+            lan = transport(bind_ip=config["bind_ip"], camera_ip=config["camera_ip"])
+            try:
+                lan.connect()
+                lan.allocate()
+
+                def video(frame, timestamp):
+                    loop.call_soon_threadsafe(self.publish, epoch, bytes(frame), time.monotonic())
+
+                await stream(connection, lan, device, on_video=video)
+            finally:
+                lan.close()

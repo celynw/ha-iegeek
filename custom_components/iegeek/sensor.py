@@ -12,6 +12,13 @@ from .entity import IeGeekEntity
 
 
 async def async_setup_entry(hass, entry, async_add_entities):
+    if "vendor_live" in entry.data:
+        async_add_entities([
+            StreamDiagnostic(entry, "state", "Video connection"),
+            StreamDiagnostic(entry, "reconnects", "Video retries"),
+            StreamDiagnostic(entry, "first_frame_seconds", "First video frame", "s"),
+        ])
+        return
     if entry.runtime_data.sd_card is not None:
         async_add_entities([LastSDCheck(entry, "last_sd_check")])
         async_add_entities([LastFirmwareCheck(entry, "last_firmware_check")])
@@ -283,3 +290,24 @@ class LastFirmwareCheck(CheckResult):
     @property
     def result(self):
         return self.coordinator.firmware_check
+
+
+class StreamDiagnostic(SensorEntity):
+    _attr_should_poll = False
+    _attr_entity_category = EntityCategory.DIAGNOSTIC
+
+    def __init__(self, entry, field, name, unit=None):
+        self._relay = entry.runtime_data
+        self._field = field
+        self._attr_unique_id = f"{entry.unique_id}:stream_{field}"
+        self._attr_name = f"ieGeek {name}"
+        self._attr_native_unit_of_measurement = unit
+
+    async def async_added_to_hass(self):
+        await super().async_added_to_hass()
+        self._relay.listeners.add(self.async_write_ha_state)
+        self.async_on_remove(lambda: self._relay.listeners.discard(self.async_write_ha_state))
+
+    @property
+    def native_value(self):
+        return getattr(self._relay, self._field)

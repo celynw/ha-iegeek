@@ -1,18 +1,15 @@
 """Experimental live-only entry for a previously paired camera."""
 
 import asyncio
-import logging
 from contextlib import asynccontextmanager
 
 from homeassistant.components.camera import Camera, CameraEntityFeature
 
 from .backend.live import open_media_process
 
+from homeassistant.exceptions import HomeAssistantError
+
 from .live import LiveSource, close_stream
-from .paired import load_profile, resolve
-
-
-_LOGGER = logging.getLogger(__name__)
 
 
 def load_runtime():
@@ -25,17 +22,7 @@ def load_runtime():
 
 @asynccontextmanager
 async def direct_capture(source):
-    settings, (connect, transport, stream) = source
-    _LOGGER.debug("Loading live profile")
-    try:
-        config = await asyncio.to_thread(load_profile, settings)
-        _LOGGER.debug("Looking up regional signaling")
-        host, port = await asyncio.to_thread(resolve)
-    except (ValueError, OSError) as err:
-        _LOGGER.warning("Live setup failed (%s)", type(err).__name__)
-        raise ConnectionError("Live setup failed") from None
-    device = config["device"]
-    loop = asyncio.get_running_loop()
+    """Explicit HLS requests only. Copy the shared video into MPEG-TS."""
     command = (
         "ffmpeg", "-nostdin", "-loglevel", "error", "-probesize", "32768",
         "-analyzeduration", "0", "-fflags", "+genpts", "-f", "h264",
@@ -44,46 +31,13 @@ async def direct_capture(source):
     async with open_media_process(
         command, stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE,
     ) as mux:
-        first = True
-
-        async def write(frame):
-            nonlocal first
-            if first:
-                _LOGGER.debug("First video frame")
-                first = False
-            mux.stdin.write(frame)
-            await mux.stdin.drain()
-
-        def video(frame, timestamp):
-            # Worker thread. Bound outstanding writes even with a stalled viewer.
-            pending = asyncio.run_coroutine_threadsafe(write(frame), loop)
-            try:
-                pending.result(timeout=5)
-            finally:
-                pending.cancel()
-
         async def produce():
             try:
-                _LOGGER.debug("Connecting to signaling")
-                async with connect(host, port, device["deviceUUID"],
-                                   config["profile"]) as connection:
-                    _LOGGER.debug("Checking standby")
-                    async with asyncio.timeout(20):
-                        while connection.session.status not in ("dormancy", "online"):
-                            await connection._wait("status")
-                    lan = transport(bind_ip=config["bind_ip"], camera_ip=config["camera_ip"])
-                    lan.connect()
-                    try:
-                        lan.allocate()
-                        _LOGGER.debug("Starting direct session")
-                        await stream(connection, lan, device, on_video=video)
-                    finally:
-                        lan.close()
-            except Exception as err:
-                # Avoid logging signaling payloads, paths and owner identifiers.
-                _LOGGER.warning("Live session failed (%s)", type(err).__name__)
+                async with source.subscribe() as frames:
+                    while (item := await frames.get()) is not None:
+                        mux.stdin.write(item[0])
+                        await mux.stdin.drain()
             finally:
-                _LOGGER.debug("Closing live session")
                 mux.stdin.close()
 
         task = asyncio.create_task(produce())
@@ -99,10 +53,12 @@ class DirectCamera(Camera):
     _attr_supported_features = CameraEntityFeature.STREAM
     _attr_should_poll = False
 
-    def __init__(self, entry, runtime):
+    def __init__(self, entry):
         super().__init__()
         self._attr_unique_id = f"{entry.unique_id}:live"
-        self._source = LiveSource((entry.data["vendor_live"], runtime),
+        self._relay = entry.runtime_data
+        self._viewers = {}
+        self._source = LiveSource(self._relay,
                                   capture=direct_capture, first_timeout=100)
 
     async def stream_source(self):
@@ -113,6 +69,32 @@ class DirectCamera(Camera):
 
     async def async_will_remove_from_hass(self):
         try:
+            await asyncio.gather(*(v.close() for v in tuple(self._viewers.values())))
+            await self._relay.close()
             await close_stream(self.stream, self._source)
         finally:
             await super().async_will_remove_from_hass()
+
+
+class WebRTCCamera(DirectCamera):
+    async def async_handle_async_webrtc_offer(self, offer_sdp, session_id, send_message):
+        from .rtc import Viewer
+
+        viewer = Viewer(self._relay, send_message, lambda: self._viewers.pop(session_id, None))
+        self._viewers[session_id] = viewer
+        try:
+            await viewer.offer(offer_sdp)
+        except asyncio.CancelledError:
+            viewer.close()
+            raise
+        except Exception:
+            await viewer.close()
+            raise HomeAssistantError("Could not negotiate H.264 WebRTC playback") from None
+
+    async def async_on_webrtc_candidate(self, session_id, candidate):
+        if viewer := self._viewers.get(session_id):
+            await viewer.candidate(candidate)
+
+    def close_webrtc_session(self, session_id):
+        if viewer := self._viewers.get(session_id):
+            viewer.close()

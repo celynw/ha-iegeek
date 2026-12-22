@@ -42,7 +42,13 @@ async def async_setup(hass, config):
 
 async def async_setup_entry(hass, entry: IeGeekEntry):
     if "vendor_live" in entry.data:
-        await hass.config_entries.async_forward_entry_setups(entry, [Platform.CAMERA])
+        from .direct import load_runtime
+        from .paired import resolve
+        from .relay import Relay
+
+        runtime = await hass.async_add_executor_job(load_runtime)
+        entry.runtime_data = Relay(entry.data["vendor_live"], runtime, resolve)
+        await hass.config_entries.async_forward_entry_setups(entry, [Platform.CAMERA, Platform.SENSOR])
         return True
     backend = LocalBackend(entry.data[CONF_PRIVATE_DIRECTORY])
     coordinator = IeGeekCoordinator(hass, entry, backend)
@@ -58,7 +64,7 @@ async def async_setup_entry(hass, entry: IeGeekEntry):
 
 async def async_unload_entry(hass, entry: IeGeekEntry):
     if "vendor_live" in entry.data:
-        return await hass.config_entries.async_unload_platforms(entry, [Platform.CAMERA])
+        return await hass.config_entries.async_unload_platforms(entry, [Platform.CAMERA, Platform.SENSOR])
     if not await hass.config_entries.async_unload_platforms(entry, PLATFORMS):
         return False
     await entry.runtime_data.async_stop_polling()

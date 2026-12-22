@@ -1087,8 +1087,10 @@ async def test_vendor_live_entry(hass, monkeypatch):
         await asyncio.to_thread(on_video, frames, 0)
         await asyncio.Future()
 
-    monkeypatch.setattr(direct, "load_profile", lambda settings: settings)
-    monkeypatch.setattr(direct, "resolve", lambda: ("fixture.invalid", 1234))
+    from custom_components.iegeek import relay
+    monkeypatch.setattr(relay, "load_profile", lambda settings: settings)
+    from custom_components.iegeek import paired
+    monkeypatch.setattr(paired, "resolve", lambda: ("fixture.invalid", 1234))
     monkeypatch.setattr(direct, "load_runtime", lambda: (connect, transport, stream))
     entry = MockConfigEntry(domain=DOMAIN, unique_id="camera:fixture", data={
         "vendor_live": {"device": {"deviceUUID": "fixture"}, "profile": {},

@@ -43,7 +43,8 @@ async def test_installed(hass, hass_client, hass_ws_client, tmp_path, monkeypatc
             await asyncio.to_thread(on_video, frames, 0)
         await asyncio.Future()
 
-    monkeypatch.setattr(direct, "resolve", lambda: ("fixture.invalid", 1234))
+    from custom_components.iegeek import paired
+    monkeypatch.setattr(paired, "resolve", lambda: ("fixture.invalid", 1234))
     monkeypatch.setattr(direct, "load_runtime", lambda: (connect, Mock(), stream))
 
     await check_player(hass, hass_client, hass_ws_client, settings)
@@ -84,7 +85,7 @@ async def check_player(hass, hass_client, hass_ws_client, settings, before_play=
     await hass.async_block_till_done()
     assert entry.data == {"vendor_live": settings}
     entities = entity_registry.async_entries_for_config_entry(entity_registry.async_get(hass), entry.entry_id)
-    camera_id, = [entity.entity_id for entity in entities]
+    camera_id, = [entity.entity_id for entity in entities if entity.entity_id.startswith("camera.")]
     try:
         websocket = await hass_ws_client()
         client = await hass_client()

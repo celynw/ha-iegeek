@@ -4,6 +4,21 @@ We follow [Semantic Versioning](https://semver.org/). During initial development
 minor versions introduce features or breaking changes. Patch versions contain
 backward-compatible fixes. Breaking changes will include upgrade instructions.
 
+## 0.6.0
+
+Live view now defaults to native WebRTC. Compressed H.264 goes to the
+viewer without server-side decoding, re-encoding or an FFmpeg subprocess.
+The integration keeps the viewer connected across camera session renewals,
+drops stale queued frames and resumes at a fresh keyframe. Brief pauses
+can still occur. New diagnostics report connection state, retries and
+time to first frame.
+
+If playback fails, choose **Configure → Use HLS instead of WebRTC**.
+WebRTC needs a compatible H.264 decoder and UDP connectivity to Home
+Assistant. Verified with saved camera video on local WebRTC peers and
+simulated interruptions. Live browser latency and recovery on HA OS have
+not yet been measured.
+
 ## 0.5.0
 
 Home Assistant can suggest a possible ieGeek camera from DHCP and

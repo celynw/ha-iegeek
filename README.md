@@ -56,6 +56,25 @@ The bundled media engine includes patched CloudPlus code under its
 See the [changelog](https://github.com/celynw/ha-iegeek/blob/main/CHANGELOG.md)
 for changes and upgrade notes.
 
+## Playback and recovery
+
+The default Home Assistant viewer uses WebRTC. The integration forwards
+compressed H.264 packets and the viewing device decodes them. No FFmpeg
+process is started for this path. The camera still needs to wake and
+negotiate a session. A camera restart or session cutoff can freeze the
+picture briefly while the integration requests a fresh keyframe.
+
+Allow direct UDP between the viewer and Home Assistant. If your browser
+or network cannot play this camera’s high-profile H.264 over WebRTC,
+choose **Configure → Use HLS instead of WebRTC** on the integration.
+HLS and explicit HLS consumers use FFmpeg to repackage the video without
+re-encoding. HLS adds buffering and may retain segments after a disconnect.
+
+The video connection, retry count and time to first video frame sensors
+describe the current or most recent viewing session. First frame measures
+time at Home Assistant, excluding browser buffering. Multiple viewers
+share one camera stream. Close all viewers to conserve battery.
+
 ## Existing development installations
 
 The separate local service is a development tool. Existing service
