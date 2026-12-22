@@ -5,9 +5,7 @@ Development target: firmware `6.1.2.20250215`.
 
 **Experimental live video on existing Wi-Fi.** Start with a camera
 already paired to your ieGeek account. No separate camera service or
-extra hardware is required. This preview still needs a private camera
-profile file. If you only have the phone app, keep your camera paired
-and wait for account setup. Do not reset it.
+extra hardware is required. Keep your camera paired. Do not reset it.
 
 A second route using a dedicated Wi-Fi adapter is under investigation.
 The integration cannot create a camera network or pair a new camera
@@ -16,24 +14,33 @@ are separate goals.
 
 ## Standalone live video on Home Assistant OS
 
-This path requires an already paired GB camera on the EU service, FFmpeg,
-and a private profile from the owner account. The profile is an advanced
-prerequisite. This build cannot retrieve it or pair a factory-reset camera.
+Use a GB owner account on the EU service and a paired ZS-GX3S.
 The camera and Home Assistant need internet access for vendor signaling
-and a temporary TURN allocation. The media client restricts its UDP traffic
-to the camera LAN address. Leave stream preload off to conserve battery.
+and a temporary TURN allocation. Video travels directly over the LAN.
+Leave stream preload off to conserve battery.
 
-1. Reserve both LAN addresses. Allow direct UDP between the camera and
-   Home Assistant. Install the component and restart Home Assistant.
-2. Place the profile JSON outside the web directory and component tree,
-   for example at `/config/iegeek/device_info.json`. It needs the fields
-   `serial_number`, `device_id`, `owner_user_id` and `host_key`. Keep it
-   private, including backups. Pairing again can change the key.
-3. In **Settings → Devices & services**, add **ieGeek Local**. Enter the absolute profile path,
-   the Home Assistant LAN IPv4 address and the camera LAN IPv4 address.
-4. Open **ieGeek live** to request video. Setup checks the local profile
-   only. Standalone playback has been tested in a controlled Core setup.
-   Ordinary home-router startup and HA OS deployment remain unverified.
+1. Find the camera’s IPv4 address in your router and reserve both LAN
+   addresses. Allow direct UDP between Home Assistant and the camera.
+2. Install the integration and restart Home Assistant. In **Settings →
+   Devices & services**, add **ieGeek Local** and choose **Sign in once**.
+3. Enter your ieGeek Cam email, password and camera IPv4 address. Leave
+   the Home Assistant address blank for automatic selection. Override
+   it if your network has multiple interfaces and the wrong one is chosen.
+4. Select the camera by name and serial suffix. Other models may appear.
+   Open **ieGeek live** to test playback. Setup does not verify reachability.
+
+Setup uses pycloudedge to read the owner's devices. The integration saves
+the selected camera identifiers, media key and addresses in Home Assistant.
+Protect your configuration and backups. The password and account session
+are discarded. Pairing again can change the key.
+
+Existing profile entries keep working and still need their file.
+For manual setup, choose **Use an existing profile file** and supply
+the absolute path to a private JSON file outside the web and component
+directories with `serial_number`, `device_id`, `owner_user_id` and `host_key`.
+
+Owner lookup and controlled Core playback have been verified separately.
+End-to-end playback on a home router with HA OS remains unverified.
 
 The bundled media engine includes patched CloudPlus code under its
 [MIT notice](custom_components/iegeek/runtime/CloudPlus-LICENSE).
@@ -45,7 +52,7 @@ for changes and upgrade notes.
 
 The separate local service is a development tool. Existing service
 entries continue to work, including their recorder and settings features.
-New installations open the live video form directly. The following
+New installations offer account or profile setup. The following
 dashboard and notification features apply only to development entries.
 
 ## Optional dashboard and alerts

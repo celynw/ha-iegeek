@@ -48,17 +48,36 @@ def resolve():
     return discover("eu", 15265)
 
 
-def validate_addresses(settings):
-    addresses = []
-    for field in ("bind_ip", "camera_ip"):
+def _address(settings, field):
+    try:
+        addr = IPv4Address(settings[field])
+    except ValueError:
+        raise InvalidAddress(field, "invalid_ip") from None
+    if (not addr.is_private or addr.is_loopback or addr.is_unspecified
+            or addr.is_multicast or addr.is_reserved):
+        raise InvalidAddress(field, "invalid_ip")
+    return addr
+
+
+async def with_lan_address(hass, form):
+    """Choose the local interface for this camera unless explicitly overridden."""
+    from homeassistant.components import network
+    from homeassistant.exceptions import HomeAssistantError
+
+    camera = _address(form, "camera_ip")
+    bind = form.get("bind_ip", "").strip()
+    if not bind:
         try:
-            addr = IPv4Address(settings[field])
-        except ValueError:
-            raise InvalidAddress(field, "invalid_ip") from None
-        if (not addr.is_private or addr.is_loopback or addr.is_unspecified
-                or addr.is_multicast or addr.is_reserved):
-            raise InvalidAddress(field, "invalid_ip")
-        addresses.append(addr)
+            bind = await network.async_get_source_ip(hass, target_ip=str(camera))
+        except (HomeAssistantError, OSError):
+            raise InvalidAddress("bind_ip", "invalid_ip") from None
+    settings = dict(form, bind_ip=bind)
+    validate_addresses(settings)
+    return settings
+
+
+def validate_addresses(settings):
+    addresses = [_address(settings, field) for field in ("bind_ip", "camera_ip")]
     if addresses[0] == addresses[1]:
         raise InvalidAddress("camera_ip", "same_ip")
     return addresses

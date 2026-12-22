@@ -3,15 +3,15 @@
     "step": {
       "paired": {
         "title": "Live video on your existing Wi-Fi (experimental)",
-        "description": "Keep your camera paired with your UK ieGeek account. This preview needs a private `device_info.json` file on Home Assistant. If you only have the phone app, cancel setup for now. The integration cannot fetch the file yet. Do not reset your camera.\n\nHome Assistant and the camera need internet access to start each session. Video travels directly over your local network. This setup provides live video only. Open the camera after setup to test playback.",
+        "description": "Keep your camera paired with your UK ieGeek account. This advanced option uses an existing private `device_info.json` file on Home Assistant. To set up without a file, go back and choose sign-in. Do not reset your camera.\n\nHome Assistant and the camera need internet access to start each session. Video travels directly over your local network. This setup provides live video only. Open the camera after setup to test playback.",
         "data": {
           "profile_path": "Camera profile file",
           "bind_ip": "Home Assistant IP address",
           "camera_ip": "Camera IP address"
         },
         "data_description": {
-          "profile_path": "Enter the full path on Home Assistant, e.g. `/config/iegeek/device_info.json`. The integration cannot download this file. It contains the private media key. Keep it outside `www`.",
-          "bind_ip": "Enter the local IPv4 address of the device running Home Assistant, without a port or http://.",
+          "profile_path": "Enter the full path on Home Assistant, e.g. `/config/iegeek/device_info.json`. It contains the private media key. Keep it outside `www`.",
+          "bind_ip": "Leave blank to use the network route to the camera. To override it, enter Home Assistant’s LAN IPv4 address.",
           "camera_ip": "Find the camera in your router’s connected devices. Enter its IPv4 address and reserve both addresses so they stay the same."
         }
       },
@@ -24,6 +24,30 @@
         "data": {
           "private_directory": "Camera service data folder"
         }
+      },
+      "user": {
+        "title": "Add a paired camera",
+        "menu_options": {
+          "owner": "Sign in once to add a paired camera (experimental)",
+          "paired": "Use an existing profile file"
+        }
+      },
+      "owner": {
+        "title": "Add a paired ZS-GX3S",
+        "description": "Use your GB owner account on the EU service. Setup signs in and reads your device list. Home Assistant saves camera identifiers and the media key in local configuration, including backups. It discards your password. Live video uses vendor signaling and TURN allocation with direct LAN media. Reserve both LAN addresses.",
+        "data": {
+          "email": "ieGeek Cam email",
+          "password": "ieGeek Cam password",
+          "bind_ip": "Home Assistant LAN IPv4 address (leave blank for automatic selection)",
+          "camera_ip": "Camera LAN IPv4 address"
+        }
+      },
+      "camera": {
+        "title": "Choose your ZS-GX3S",
+        "description": "Match the name and last four serial digits to the camera at the LAN address you entered. Other models may appear.",
+        "data": {
+          "camera": "Camera"
+        }
       }
     },
     "error": {
@@ -33,7 +57,9 @@
       "same_ip": "Enter the camera’s own address. It must be different from the Home Assistant address.",
       "runtime_missing": "The live video software is missing. Reinstall ieGeek Local and restart Home Assistant.",
       "cannot_connect": "Check that the camera service is running and Home Assistant can access camera_local_control.sock in this folder.",
-      "invalid_path": "Enter an absolute path visible to Home Assistant."
+      "invalid_path": "Enter an absolute path visible to Home Assistant.",
+      "owner_setup_failed": "Check your GB owner login and the availability of the vendor service.",
+      "no_cameras": "No cameras with usable pairing details were found. Check that the camera is paired with this owner account."
     },
     "abort": {
       "already_configured": "This camera or backend directory is already configured."
@@ -41,37 +67,72 @@
   },
   "entity": {
     "button": {
-      "take_snapshot": {"name": "Take snapshot"},
-      "deliver_preferences": {"name": "Wake to sync detection and SD requests"},
-      "refresh_sd": {"name": "Refresh today’s SD recordings"},
-      "check_firmware": {"name": "Check firmware with vendor"},
-      "check_sd": {"name": "Check SD recording for latest PIR wake"},
-      "intelligent_vision": {"name": "Request Intelligent Vision"},
-      "full_color": {"name": "Request Full Color"},
-      "black_and_white": {"name": "Request Black and White"}
+      "take_snapshot": {
+        "name": "Take snapshot"
+      },
+      "deliver_preferences": {
+        "name": "Wake to sync detection and SD requests"
+      },
+      "refresh_sd": {
+        "name": "Refresh today’s SD recordings"
+      },
+      "check_firmware": {
+        "name": "Check firmware with vendor"
+      },
+      "check_sd": {
+        "name": "Check SD recording for latest PIR wake"
+      },
+      "intelligent_vision": {
+        "name": "Request Intelligent Vision"
+      },
+      "full_color": {
+        "name": "Request Full Color"
+      },
+      "black_and_white": {
+        "name": "Request Black and White"
+      }
     },
     "select": {
       "human_detection": {
         "name": "Requested human detection",
-        "state": {"enabled": "Enabled", "disabled": "Disabled"}
+        "state": {
+          "enabled": "Enabled",
+          "disabled": "Disabled"
+        }
       },
       "human_day": {
         "name": "Requested daytime human detection",
-        "state": {"enabled": "Enabled", "disabled": "Disabled"}
+        "state": {
+          "enabled": "Enabled",
+          "disabled": "Disabled"
+        }
       },
       "human_night": {
         "name": "Requested nighttime human detection",
-        "state": {"enabled": "Enabled", "disabled": "Disabled"}
+        "state": {
+          "enabled": "Enabled",
+          "disabled": "Disabled"
+        }
       },
       "general_motion": {
         "name": "Requested general motion detection",
-        "state": {"enabled": "Enabled", "disabled": "Disabled"}
+        "state": {
+          "enabled": "Enabled",
+          "disabled": "Disabled"
+        }
       },
-      "human_precision": {"name": "Requested human detection precision"},
-      "pir_sensitivity": {"name": "Requested PIR sensitivity"},
+      "human_precision": {
+        "name": "Requested human detection precision"
+      },
+      "pir_sensitivity": {
+        "name": "Requested PIR sensitivity"
+      },
       "sd_duration": {
         "name": "Requested SD event length",
-        "state": {"ten_seconds": "10 seconds", "twenty_seconds": "20 seconds"}
+        "state": {
+          "ten_seconds": "10 seconds",
+          "twenty_seconds": "20 seconds"
+        }
       },
       "nas_recording": {
         "name": "NAS event recording",
@@ -83,12 +144,20 @@
       }
     },
     "switch": {
-      "nas_capture": {"name": "NAS event capture"},
-      "nas_audio": {"name": "NAS clip audio"}
+      "nas_capture": {
+        "name": "NAS event capture"
+      },
+      "nas_audio": {
+        "name": "NAS clip audio"
+      }
     },
     "calendar": {
-      "sd_history": {"name": "SD recordings"},
-      "pir_history": {"name": "PIR wake history"}
+      "sd_history": {
+        "name": "SD recordings"
+      },
+      "pir_history": {
+        "name": "PIR wake history"
+      }
     },
     "sensor": {
       "night_ack": {

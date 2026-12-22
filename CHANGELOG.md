@@ -4,6 +4,20 @@ We follow [Semantic Versioning](https://semver.org/). During initial development
 minor versions introduce features or breaking changes. Patch versions contain
 backward-compatible fixes. Breaking changes will include upgrade instructions.
 
+## 0.4.0
+
+Add a paired ZS-GX3S with a GB ieGeek Cam owner account. Sign in once
+and select the camera without creating a profile file. Home Assistant
+selects its LAN address automatically, with a manual override.
+
+Enter the camera IPv4 address from your router. Live video uses vendor
+signaling and direct LAN media. Protect Home Assistant backups because
+they contain the selected camera’s media key. Existing profile entries
+still need their file. No migration or camera reset is required.
+
+Experimental. Account lookup and controlled playback were tested separately.
+End-to-end HA OS playback on ordinary home Wi-Fi remains unverified.
+
 ## 0.3.2
 
 - Open the Wi-Fi live video form directly. New users no longer see the development service as a setup option.

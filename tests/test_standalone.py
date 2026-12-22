@@ -67,7 +67,18 @@ async def check_player(hass, hass_client, hass_ws_client, settings, before_play=
     ):
         bad = await manager.flow.async_configure(step["flow_id"], {**settings, field: value})
         assert bad["errors"] == {field: reason}
-    result = await manager.flow.async_configure(step["flow_id"], settings)
+    from unittest.mock import AsyncMock, patch
+    from homeassistant.components import network
+    from homeassistant.exceptions import HomeAssistantError
+
+    lookup = AsyncMock(side_effect=[HomeAssistantError(), settings["bind_ip"]])
+    with patch.object(network, "async_get_source_ip", lookup):
+        automatic = dict(settings)
+        del automatic["bind_ip"]
+        failed = await manager.flow.async_configure(step["flow_id"], automatic)
+        assert failed["errors"] == {"bind_ip": "invalid_ip"}
+        result = await manager.flow.async_configure(step["flow_id"], automatic)
+    lookup.assert_awaited_with(hass, target_ip=settings["camera_ip"])
     assert result["type"] is FlowResultType.CREATE_ENTRY
     entry = result["result"]
     await hass.async_block_till_done()

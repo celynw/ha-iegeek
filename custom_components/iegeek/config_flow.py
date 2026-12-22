@@ -10,14 +10,14 @@ from homeassistant.config_entries import ConfigFlow
 from .backend import BackendProtocolError, BackendUnavailable, LocalBackend
 
 from .const import CONF_PRIVATE_DIRECTORY, DOMAIN
-from .paired import InvalidAddress, load_profile
+from .owner import OwnerSetup
+from .paired import InvalidAddress, load_profile, with_lan_address
 
 
-class IeGeekConfigFlow(ConfigFlow, domain=DOMAIN):
+class IeGeekConfigFlow(OwnerSetup, ConfigFlow, domain=DOMAIN):
     """Set up live video and retain the development service fixture."""
 
     VERSION = 1
-    live_options = ("paired",)
 
     async def async_step_user(self, user_input=None):
         # The lab harness supplies a service directory programmatically.
@@ -39,7 +39,8 @@ class IeGeekConfigFlow(ConfigFlow, domain=DOMAIN):
         errors = {}
         if user_input is not None:
             try:
-                config = await self.hass.async_add_executor_job(load_profile, user_input)
+                settings = await with_lan_address(self.hass, user_input)
+                config = await self.hass.async_add_executor_job(load_profile, settings)
             except InvalidAddress as err:
                 field, reason = err.args
                 errors[field] = reason
@@ -50,9 +51,12 @@ class IeGeekConfigFlow(ConfigFlow, domain=DOMAIN):
             except ImportError:
                 errors["base"] = "runtime_missing"
             else:
-                return await self._create_live(dict(user_input), config)
-        schema = vol.Schema({vol.Required(key): str for key in
-                             ("profile_path", "bind_ip", "camera_ip")})
+                return await self._create_live(settings, config)
+        schema = vol.Schema({
+            vol.Required("profile_path"): str,
+            vol.Required("camera_ip"): str,
+            vol.Optional("bind_ip"): str,
+        })
         return self.async_show_form(step_id="paired", errors=errors,
             data_schema=self.add_suggested_values_to_schema(schema, user_input))
 
