@@ -1,6 +1,9 @@
 {
   "domain": "iegeek",
   "name": "ieGeek Local",
+  "after_dependencies": [
+    "dhcp"
+  ],
   "categories": [
     "security_safety.cameras"
   ],
@@ -17,6 +20,11 @@
     "network",
     "stream"
   ],
+  "dhcp": [
+    {
+      "macaddress": "DC1ED5*"
+    }
+  ],
   "documentation": "https://github.com/celynw/ha-iegeek#readme",
   "integration_type": "device",
   "iot_class": "local_polling",
@@ -25,5 +33,5 @@
     "pycloudedge==0.4.0",
     "pycryptodome==3.23.0"
   ],
-  "version": "0.4.0"
+  "version": "0.5.0"
 }

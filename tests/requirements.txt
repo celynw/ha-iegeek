@@ -7,3 +7,7 @@ av==19.0.2
 habluetooth==9.0.0
 pycryptodome==3.23.0
 pycloudedge==0.4.0
+# Exercise Core's DHCP matcher without starting a listener.
+aiodhcpwatcher==1.2.7
+aiodiscover==3.3.2
+cached-ipaddress==1.1.2

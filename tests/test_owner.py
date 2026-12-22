@@ -3,13 +3,13 @@
 import pytest
 from homeassistant import config_entries
 from homeassistant.data_entry_flow import FlowResultType
+from custom_components.iegeek.paired import load_profile
 
 pytestmark = [pytest.mark.asyncio, pytest.mark.usefixtures("enable_custom_integrations")]
 
 
 async def test_owner_setup(hass, monkeypatch):
     from cloudedge.client import CloudEdgeClient
-    from custom_components.iegeek.paired import load_profile
 
     attempts = []
 
@@ -47,7 +47,7 @@ async def test_owner_setup(hass, monkeypatch):
     picker = await manager.flow.async_configure(step["flow_id"], form)
     assert picker["step_id"] == "camera"
     labels = next(iter(picker["data_schema"].schema.values())).container
-    assert labels == {"1": "1. Camera (…4321)", "2": "2. Camera (…6789)"}
+    assert labels == {"1": "Camera · Serial ending 4321", "2": "Camera · Serial ending 6789"}
     result = await manager.flow.async_configure(step["flow_id"], {"camera": "2"})
     assert result["type"] is FlowResultType.CREATE_ENTRY
     entry = result["result"]
@@ -61,3 +61,98 @@ async def test_owner_setup(hass, monkeypatch):
     assert await manager.async_reload(entry.entry_id)
     assert len(attempts) == 3
     assert await manager.async_unload(entry.entry_id)
+
+
+async def discover(hass, hostname="123456789", mac="dc1ed5000001", ip="192.0.2.11"):
+    from homeassistant.helpers.service_info.dhcp import DhcpServiceInfo
+
+    return await hass.config_entries.flow.async_init(
+        "iegeek", context={"source": config_entries.SOURCE_DHCP},
+        data=DhcpServiceInfo(ip=ip, macaddress=mac, hostname=hostname))
+
+
+@pytest.mark.parametrize("changes", [
+    {"hostname": "espressif"}, {"hostname": "12345678a"},
+    {"mac": "aa0000000001"}, {"ip": "8.8.8.8"}, {"ip": "127.0.0.1"},
+])
+async def test_ignore_unrelated(hass, changes):
+    assert (await discover(hass, **changes))["reason"] == "not_camera"
+
+
+@pytest.mark.parametrize("override", [False, True])
+async def test_dhcp(hass, monkeypatch, override):
+    from unittest.mock import AsyncMock
+    from homeassistant.components import network
+    from cloudedge.client import CloudEdgeClient
+
+    calls = []
+
+    def login(client):
+        calls.append(True)
+        client.session_data = {"userID": 34}
+        return True
+
+    monkeypatch.setattr(CloudEdgeClient, "authenticate", login)
+    monkeypatch.setattr(CloudEdgeClient, "_get_owned_devices",
+        lambda client, enhance: [dict(serial_number="123456789", device_id=12, host_key="media-key")])
+    lookup = AsyncMock(side_effect=["192.0.2.10", "192.0.2.30"])
+    monkeypatch.setattr(network, "async_get_source_ip", lookup)
+    step = await discover(hass)
+    assert step["step_id"] == "owner"
+    fields = {str(k): k for k in step["data_schema"].schema}
+    assert fields["camera_ip"].description["suggested_value"] == "192.0.2.11"
+    assert not calls
+    configure = hass.config_entries.flow.async_configure
+    form = dict(email="@".join(("fixture", "example.invalid")), password="temporary-password",
+                camera_ip="192.0.2.12" if override else "192.0.2.11")
+    picker = await configure(step["flow_id"], form)
+    result = await configure(picker["flow_id"], {"camera": "1"})
+    entry = result["result"]
+    await hass.async_block_till_done()
+    if override:
+        assert "camera_mac" not in entry.data["vendor_live"]
+    else:
+        assert entry.data["vendor_live"]["camera_mac"] == "dc1ed5000001"
+        assert (await discover(hass, ip="8.8.8.8"))["reason"] == "not_camera"
+        assert entry.data["vendor_live"]["camera_ip"] == "192.0.2.11"
+        changed = await discover(hass, ip="192.0.2.22", hostname="espressif")
+        assert changed["reason"] == "already_configured"
+        await hass.async_block_till_done()
+        assert entry.data["vendor_live"]["camera_ip"] == "192.0.2.22"
+        assert entry.data["vendor_live"]["bind_ip"] == "192.0.2.30"
+    assert len(calls) == 1
+    assert await hass.config_entries.async_unload(entry.entry_id)
+
+
+@pytest.mark.usefixtures("socket_enabled")
+async def test_core_dhcp_matcher(hass, monkeypatch):
+    from homeassistant import loader
+    from homeassistant.components import dhcp
+    from homeassistant.components.dhcp.models import DHCPData, DATA_DHCP
+
+    matchers = [m for m in await loader.async_get_dhcp(hass) if m["domain"] == "iegeek"]
+    assert matchers
+    data = DHCPData(dhcp.async_index_integration_matchers(matchers))
+    hass.data[DATA_DHCP] = data
+    hass.config.components.add("dhcp")
+    watcher = dhcp.WatcherBase(hass, data)
+    flows = []
+    monkeypatch.setattr(dhcp.discovery_flow, "async_create_flow",
+                        lambda h, domain, context, info, **kwargs: flows.append(info))
+    watcher.async_process_client("192.0.2.60", "123456789", "aa0000000001")
+    assert not flows
+    watcher.async_process_client("192.0.2.61", "123456789", "dc1ed5000001")
+    assert len(flows) == 1
+    assert flows[0].macaddress == "dc1ed5000001"
+
+    async def suggestion():
+        manager = hass.config_entries.flow
+        flow = await manager.async_init("iegeek", context={"source": config_entries.SOURCE_USER})
+        step = await manager.async_configure(flow["flow_id"], {"next_step_id": "owner"})
+        field = next(k for k in step["data_schema"].schema if str(k) == "camera_ip")
+        manager.async_abort(flow["flow_id"])
+        return (field.description or {}).get("suggested_value")
+
+    assert await suggestion() == "192.0.2.61"
+    watcher.async_process_client("192.0.2.62", "123456780", "dc1ed5000002")
+    assert await suggestion() is None

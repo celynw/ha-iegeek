@@ -1,21 +1,81 @@
 """One-time account setup for paired cameras."""
 
 import logging
+import re
 
 import voluptuous as vol
 from homeassistant.helpers import selector
 
-from .paired import InvalidAddress, load_profile, with_lan_address
+from .paired import InvalidAddress, _address, load_profile, with_lan_address
+
+
+def candidate(info):
+    """The radio prefix alone also matches unrelated devices."""
+    try:
+        _address({"camera_ip": info.ip}, "camera_ip")
+    except InvalidAddress:
+        return False
+    return bool(re.fullmatch("dc1ed5[0-9a-f]{6}", info.macaddress)
+                and re.fullmatch("[0-9]{9}", info.hostname))
 
 
 class OwnerSetup:
     live_options = ("owner", "paired")
+    _suggestion = None
+
+    async def async_step_dhcp(self, discovery_info):
+        info = discovery_info
+        if not re.fullmatch("dc1ed5[0-9a-f]{6}", info.macaddress):
+            return self.async_abort(reason="not_camera")
+        entries = self._async_current_entries()
+        for entry in entries:
+            current = entry.data.get("vendor_live", {})
+            if current.get("camera_mac") != info.macaddress:
+                continue
+            if current["camera_ip"] != info.ip:
+                updated = dict(current, camera_ip=info.ip)
+                if updated.get("auto_bind"):
+                    updated.pop("bind_ip")
+                try:
+                    updated = await with_lan_address(self.hass, updated)
+                except InvalidAddress:
+                    return self.async_abort(reason="not_camera")
+                self.hass.config_entries.async_update_entry(
+                    entry, data={**entry.data, "vendor_live": updated})
+                self.hass.config_entries.async_schedule_reload(entry.entry_id)
+            return self.async_abort(reason="already_configured")
+        if not candidate(info):
+            return self.async_abort(reason="not_camera")
+        if any(entry.data.get("vendor_live", {}).get("camera_ip") == info.ip
+               for entry in entries):
+            return self.async_abort(reason="already_configured")
+        await self.async_set_unique_id("dhcp:" + info.macaddress)
+        self._abort_if_unique_id_configured()
+        self.context["title_placeholders"] = {"ip": info.ip}
+        self._suggestion = info
+        return await self.async_step_owner()
 
     async def async_step_owner(self, user_input=None):
         errors = {}
+        if user_input is None and self._suggestion is None and "dhcp" in self.hass.config.components:
+            from homeassistant.components.dhcp import async_discovered_service_info
+
+            configured = [e.data.get("vendor_live", {}) for e in self._async_current_entries()]
+            matches = [
+                info for info in async_discovered_service_info(self.hass)
+                if candidate(info) and not any(
+                    entry.get("camera_ip") == info.ip or entry.get("camera_mac") == info.macaddress
+                    for entry in configured
+                )
+            ]
+            if len(matches) == 1:
+                self._suggestion = matches[0]
         if user_input is not None:
             try:
                 settings = await with_lan_address(self.hass, user_input)
+                if self._suggestion and settings["camera_ip"] == self._suggestion.ip:
+                    settings["camera_mac"] = self._suggestion.macaddress
+                    settings["auto_bind"] = not user_input.get("bind_ip", "").strip()
                 self._choices = await self.hass.async_add_executor_job(owner_choices, settings)
             except InvalidAddress as err:
                 field, reason = err.args
@@ -34,12 +94,22 @@ class OwnerSetup:
             vol.Optional("bind_ip"): str,
             vol.Required("camera_ip"): str,
         })
+        suggested = {"camera_ip": self._suggestion.ip} if self._suggestion else {}
+        if user_input:
+            suggested.update({key: user_input[key] for key in ("camera_ip", "bind_ip")
+                              if key in user_input})
+        schema = self.add_suggested_values_to_schema(schema, suggested)
         return self.async_show_form(step_id="owner", errors=errors, data_schema=schema)
 
     async def async_step_camera(self, user_input=None):
         if user_input is not None:
             _, settings, config = self._choices[user_input["camera"]]
             self._choices.clear()
+            if "camera_mac" in settings and any(
+                entry.data.get("vendor_live", {}).get("camera_mac") == settings["camera_mac"]
+                for entry in self._async_current_entries()
+            ):
+                return self.async_abort(reason="already_configured")
             return await self._create_live(settings, config)
         labels = {key: item[0] for key, item in self._choices.items()}
         return self.async_show_form(step_id="camera", data_schema=vol.Schema({
@@ -75,12 +145,14 @@ def owner_choices(form):
                 settings = dict(bind_ip=form["bind_ip"], camera_ip=form["camera_ip"],
                     identity=dict(serial_number=serial, device_id=device["device_id"],
                                   host_key=device["host_key"], owner_user_id=client.session_data["userID"]))
+                if "camera_mac" in form:
+                    settings.update(camera_mac=form["camera_mac"], auto_bind=form["auto_bind"])
                 config = load_profile(settings)
             except (KeyError, TypeError, ValueError):
                 continue
             key = str(len(choices) + 1)
             name = device.get("name") or "Camera"
-            choices[key] = (f"{key}. {name} (…{str(serial)[-4:]})", settings, config)
+            choices[key] = (f"{name} · Serial ending {str(serial)[-4:]}", settings, config)
         return choices
     finally:
         client._session.close()

@@ -4,6 +4,17 @@ We follow [Semantic Versioning](https://semver.org/). During initial development
 minor versions introduce features or breaking changes. Patch versions contain
 backward-compatible fixes. Breaking changes will include upgrade instructions.
 
+## 0.5.0
+
+Home Assistant can suggest a possible ieGeek camera from DHCP and
+prefill its IPv4 address. Verify the address in your router and select
+the matching camera in your ieGeek Cam account. Confirmed suggestions
+follow subsequent DHCP address changes for that MAC.
+
+Discovery is experimental and depends on the camera hostname and network.
+Manual setup remains available. Existing entries keep their fixed addresses.
+Camera labels now show the name and serial suffix without a list number.
+
 ## 0.4.0
 
 Add a paired ZS-GX3S with a GB ieGeek Cam owner account. Sign in once

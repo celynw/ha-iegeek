@@ -19,15 +19,23 @@ The camera and Home Assistant need internet access for vendor signaling
 and a temporary TURN allocation. Video travels directly over the LAN.
 Leave stream preload off to conserve battery.
 
-1. Find the camera’s IPv4 address in your router and reserve both LAN
-   addresses. Allow direct UDP between Home Assistant and the camera.
-2. Install the integration and restart Home Assistant. In **Settings →
-   Devices & services**, add **ieGeek Local** and choose **Sign in once**.
-3. Enter your ieGeek Cam email, password and camera IPv4 address. Leave
-   the Home Assistant address blank for automatic selection. Override
-   it if your network has multiple interfaces and the wrong one is chosen.
+1. Install the integration, restart Home Assistant and allow direct UDP
+   between Home Assistant and the camera.
+2. In **Settings → Devices & services**, open a discovered camera, or add
+   **ieGeek Local** manually and choose **Sign in to ieGeek Cam**.
+3. Check the suggested camera IPv4 address against your router or enter
+   it manually. Enter your ieGeek Cam email and password. Leave the
+   Home Assistant address blank for automatic selection.
 4. Select the camera by name and serial suffix. Other models may appear.
    Open **ieGeek live** to test playback. Setup does not verify reachability.
+
+Discovery uses DHCP reports seen by Home Assistant. A matching radio
+prefix and nine-digit hostname suggest a possible camera. They cannot
+identify the account device. Some cameras advertise only a generic name
+and need manual setup. Accepting the suggested address links the camera
+to that MAC so later DHCP reports can update its address. Changing the
+suggestion or setting up without one keeps the address fixed. Reserve
+fixed addresses in the router. Existing entries keep their original settings.
 
 Setup uses pycloudedge to read the owner's devices. The integration saves
 the selected camera identifiers, media key and addresses in Home Assistant.
