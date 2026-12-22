@@ -13,6 +13,19 @@ from .entity import IeGeekEntity
 
 async def async_setup_entry(hass, entry, async_add_entities):
     if "vendor_live" in entry.data:
+        if entry.runtime_data.cloud:
+            async_add_entities([CloudReading(entry, *args) for args in (
+                ("154", "Battery", SensorDeviceClass.BATTERY, PERCENTAGE),
+                ("156", "Charge status", None, None),
+                ("1007", "Wi-Fi strength", None, PERCENTAGE),
+                ("114", "SD card", None, None),
+                ("140", "SD recording", None, None),
+                ("105", "SD recording length", None, "s"),
+                ("status", "Vendor status", None, None),
+                ("observed", "Last vendor refresh", SensorDeviceClass.TIMESTAMP, None),
+            )])
+            if entry.runtime_data.cloud.push:
+                async_add_entities([CloudReading(entry, "connected", "Motion connection", None, None)])
         async_add_entities([
             StreamDiagnostic(entry, "state", "Video connection"),
             StreamDiagnostic(entry, "reconnects", "Video retries"),
@@ -182,10 +195,13 @@ class BatteryVoltage(ObservedDiagnostic):
         return self.reading.value / 1000 if self.reading is not None else None
 
 
+CHARGE_STATES = ["not_charging", "charging", "charged"]
+
+
 class BatteryChargeStatus(ObservedDiagnostic):
     _attr_translation_key = "battery_charge_status"
     _attr_device_class = SensorDeviceClass.ENUM
-    _attr_options = ["not_charging", "charging", "charged"]
+    _attr_options = CHARGE_STATES
 
     @property
     def reading(self):
@@ -197,13 +213,16 @@ class BatteryChargeStatus(ObservedDiagnostic):
         return self._attr_options[reading.value] if reading is not None else None
 
 
-class SDCardStatus(ObservedDiagnostic):
-    _attr_translation_key = "sd_card_status"
-    _attr_device_class = SensorDeviceClass.ENUM
-    _attr_options = [
+SD_STATES = [
         "no_card", "normal", "read_write_error", "formatting", "unsupported_filesystem",
         "recognizing", "unformatted", "failure", "write_protected",
     ]
+
+
+class SDCardStatus(ObservedDiagnostic):
+    _attr_translation_key = "sd_card_status"
+    _attr_device_class = SensorDeviceClass.ENUM
+    _attr_options = SD_STATES
 
     @property
     def reading(self):
@@ -311,3 +330,37 @@ class StreamDiagnostic(SensorEntity):
     @property
     def native_value(self):
         return getattr(self._relay, self._field)
+
+
+class CloudReading(SensorEntity):
+    _attr_should_poll = False
+
+    def __init__(self, entry, field, name, device_class, unit):
+        self.cloud = entry.runtime_data.cloud
+        self.field = field
+        self._attr_unique_id = f"{entry.unique_id}:vendor_{field}"
+        self._attr_name = f"ieGeek {name} (vendor)"
+        self._attr_device_class = device_class
+        self._attr_native_unit_of_measurement = unit
+
+    async def async_added_to_hass(self):
+        await super().async_added_to_hass()
+        self.cloud.listeners.add(self.async_write_ha_state)
+        self.async_on_remove(lambda: self.cloud.listeners.discard(self.async_write_ha_state))
+
+    @property
+    def native_value(self):
+        if self.field in ("observed", "status"):
+            return getattr(self.cloud, self.field)
+        if self.field == "connected":
+            return "connected" if self.cloud.connected else "disconnected"
+        value = self.cloud.values.get(self.field)
+        if self.field == "156":
+            return dict(enumerate(CHARGE_STATES)).get(value)
+        if self.field == "114":
+            return dict(enumerate(SD_STATES)).get(value)
+        if self.field == "140":
+            return {0: "off", 1: "on"}.get(value)
+        if self.field == "105":
+            return {5: 10, 3: 20}.get(value)
+        return value if value is not None and 0 <= value <= 100 else None

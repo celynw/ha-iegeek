@@ -39,7 +39,7 @@ fixed addresses in the router. Existing entries keep their original settings.
 
 Setup uses pycloudedge to read the owner's devices. The integration saves
 the selected camera identifiers, media key and addresses in Home Assistant.
-Protect your configuration and backups. The password and account session
+Protect your configuration and backups. By default the password and account session
 are discarded. Pairing again can change the key.
 
 Existing profile entries keep working and still need their file.
@@ -74,6 +74,33 @@ The video connection, retry count and time to first video frame sensors
 describe the current or most recent viewing session. First frame measures
 time at Home Assistant, excluding browser buffering. Multiple viewers
 share one camera stream. Close all viewers to conserve battery.
+
+## Optional vendor connection
+
+Open **Configure** on an existing camera and turn on **Connect to ieGeek
+for camera status**. Enter your UK owner login. This can sign the phone
+app out. Home Assistant saves the email, vendor session and device token
+in its configuration and backups. The password is discarded. To renew
+an expired session, enter the login again. Turn the connection off to
+remove the session from the entry. This does not erase earlier backups.
+
+- Battery, charging, Wi-Fi strength and SD status come from the vendor's
+  last reported values. **Refresh vendor status** requests an update.
+  The timestamp is the retrieval time. A sleeping camera may have older
+  readings. There is no periodic status polling.
+- **Receive vendor motion events** keeps an encrypted MQTT connection open
+  for PIR and motion reports. Enable Home Assistant notifications or use
+  the motion event entity in an automation. Use only one push listener
+  per account. Reports can be missed while disconnected.
+- **Allow camera setting requests** adds separate controls for PIR
+  sensitivity, motion and human detection, and SD recording and length.
+  Turning recording off can prevent new recordings. The controls show
+  the vendor's reported settings. A successful request does not establish
+  persistence or confirm recording on the card.
+
+These features are independent of video playback. Cloud status was checked
+against a GB account. Motion delivery and setting changes still need live
+verification.
 
 ## Existing development installations
 

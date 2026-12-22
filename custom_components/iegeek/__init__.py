@@ -21,6 +21,17 @@ from .timeline import SDTimeline
 
 CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
 PLATFORMS = (Platform.BUTTON, Platform.CALENDAR, Platform.CAMERA, Platform.EVENT, Platform.IMAGE, Platform.SELECT, Platform.SENSOR, Platform.SWITCH)
+def standalone_platforms(entry):
+    platforms = [Platform.CAMERA, Platform.SENSOR]
+    if entry.runtime_data.cloud:
+        platforms.append(Platform.BUTTON)
+        if entry.runtime_data.cloud.push:
+            platforms.append(Platform.EVENT)
+        if entry.runtime_data.cloud.controls:
+            platforms.append(Platform.SELECT)
+    return platforms
+
+
 type IeGeekEntry = ConfigEntry[IeGeekCoordinator]
 
 
@@ -48,7 +59,13 @@ async def async_setup_entry(hass, entry: IeGeekEntry):
 
         runtime = await hass.async_add_executor_job(load_runtime)
         entry.runtime_data = Relay(entry.data["vendor_live"], runtime, resolve)
-        await hass.config_entries.async_forward_entry_setups(entry, [Platform.CAMERA, Platform.SENSOR])
+        from .cloud import Cloud
+
+        runtime = entry.runtime_data
+        runtime.cloud = Cloud(hass, entry) if "vendor_session" in entry.data else None
+        await hass.config_entries.async_forward_entry_setups(entry, standalone_platforms(entry))
+        if runtime.cloud:
+            entry.async_create_background_task(hass, runtime.cloud.start(), "ieGeek owner session")
         return True
     backend = LocalBackend(entry.data[CONF_PRIVATE_DIRECTORY])
     coordinator = IeGeekCoordinator(hass, entry, backend)
@@ -64,7 +81,12 @@ async def async_setup_entry(hass, entry: IeGeekEntry):
 
 async def async_unload_entry(hass, entry: IeGeekEntry):
     if "vendor_live" in entry.data:
-        return await hass.config_entries.async_unload_platforms(entry, [Platform.CAMERA, Platform.SENSOR])
+        runtime = entry.runtime_data
+        if not await hass.config_entries.async_unload_platforms(entry, standalone_platforms(entry)):
+            return False
+        if runtime.cloud:
+            await runtime.cloud.close()
+        return True
     if not await hass.config_entries.async_unload_platforms(entry, PLATFORMS):
         return False
     await entry.runtime_data.async_stop_polling()

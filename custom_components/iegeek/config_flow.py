@@ -7,6 +7,7 @@ import voluptuous as vol
 
 from homeassistant.config_entries import ConfigFlow, OptionsFlowWithReload
 from homeassistant.core import callback
+from homeassistant.helpers import selector
 
 from .backend import BackendProtocolError, BackendUnavailable, LocalBackend
 
@@ -99,8 +100,51 @@ class PlaybackOptions(OptionsFlowWithReload):
     async def async_step_init(self, user_input=None):
         if "vendor_live" not in self.config_entry.data:
             return self.async_abort(reason="not_standalone")
+        current = self.config_entry
+        errors = {}
+        enabled = "vendor_session" in current.data
         if user_input is not None:
-            return self.async_create_entry(title="", data=user_input)
-        return self.async_show_form(step_id="init", data_schema=vol.Schema({
-            vol.Required("use_hls", default=self.config_entry.options.get("use_hls", False)): bool,
+            values = dict(user_input)
+            email = values.pop("email", "").strip()
+            password = values.pop("password", "")
+            data = dict(current.data)
+            if values.get("vendor"):
+                if email or password or not enabled:
+                    if not email or not password:
+                        errors["base"] = "login_required"
+                    else:
+                        from .cloud import authorize
+                        try:
+                            data["vendor_session"] = await self.hass.async_add_executor_job(
+                                authorize, data["vendor_live"], email, password)
+                        except Exception:
+                            errors["base"] = "login_failed"
+                if not errors and values.get("motion_push"):
+                    owner = data["vendor_session"]["session"]["userID"]
+                    for other in self.hass.config_entries.async_entries(DOMAIN):
+                        session = other.data.get("vendor_session", {}).get("session", {})
+                        if (other is not current and other.options.get("motion_push")
+                                and session.get("userID") == owner):
+                            errors["base"] = "push_in_use"
+            else:
+                data.pop("vendor_session", None)
+                for key in ("motion_push", "motion_alerts", "vendor_controls"):
+                    values[key] = False
+            if not errors:
+                if data != dict(current.data):
+                    self.hass.config_entries.async_update_entry(current, data=data)
+                    values["revision"] = current.options.get("revision", 0) + 1
+                else:
+                    values["revision"] = current.options.get("revision", 0)
+                return self.async_create_entry(title="", data=values)
+        defaults = user_input or current.options
+        return self.async_show_form(step_id="init", errors=errors, data_schema=vol.Schema({
+            vol.Required("use_hls", default=defaults.get("use_hls", False)): bool,
+            vol.Required("vendor", default=defaults.get("vendor", enabled)): bool,
+            vol.Optional("email"): str,
+            vol.Optional("password"): selector.TextSelector(
+                selector.TextSelectorConfig(type=selector.TextSelectorType.PASSWORD)),
+            vol.Required("motion_push", default=defaults.get("motion_push", False)): bool,
+            vol.Required("motion_alerts", default=defaults.get("motion_alerts", False)): bool,
+            vol.Required("vendor_controls", default=defaults.get("vendor_controls", False)): bool,
         }))

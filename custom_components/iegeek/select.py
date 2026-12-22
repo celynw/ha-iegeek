@@ -7,12 +7,16 @@ from .backend import BackendProtocolError, BackendUnavailable
 from .backend.recording import save_seconds
 from .backend.startup import OPTIONS
 
+from .cloud import REQUESTS
 from .entity import IeGeekEntity, NasPreference
 
 MODES = {"snapshot_only": 0, "ten_seconds": 10, "twenty_seconds": 20}
 
 
 async def async_setup_entry(hass, entry, async_add_entities):
+    if "vendor_live" in entry.data:
+        async_add_entities([CloudSetting(entry, name) for name in REQUESTS])
+        return
     if entry.runtime_data.probe_command:
         async_add_entities([NasRecording(entry, "nas_recording")])
         if prefs := entry.runtime_data.data.status.startup_preferences:
@@ -61,3 +65,28 @@ class NasRecording(NasPreference, SelectEntity):
 
     async def async_select_option(self, option):
         await self._save(save_seconds, MODES[option])
+
+
+class CloudSetting(SelectEntity):
+    _attr_should_poll = False
+
+    def __init__(self, entry, name):
+        self.cloud = entry.runtime_data.cloud
+        self.setting = name
+        self.code, self.choices = REQUESTS[name]
+        self._attr_unique_id = f"{entry.unique_id}:vendor_request_{self.code}"
+        self._attr_name = f"ieGeek Request {name} (vendor)"
+        self._attr_options = list(self.choices)
+
+    async def async_added_to_hass(self):
+        await super().async_added_to_hass()
+        self.cloud.listeners.add(self.async_write_ha_state)
+        self.async_on_remove(lambda: self.cloud.listeners.discard(self.async_write_ha_state))
+
+    @property
+    def current_option(self):
+        return next((key for key, val in self.choices.items()
+                     if self.cloud.values.get(self.code) == val), None)
+
+    async def async_select_option(self, option):
+        await self.cloud.request(self.setting, option)

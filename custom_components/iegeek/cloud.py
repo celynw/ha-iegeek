@@ -1,0 +1,196 @@
+"""Optional owner session. Live video never depends on this extra connection."""
+
+import asyncio
+from copy import deepcopy
+from datetime import UTC, datetime
+import logging
+
+from homeassistant.exceptions import HomeAssistantError
+
+from .paired import load_profile
+
+_LOGGER = logging.getLogger(__name__)
+CODES = ("154", "156", "1007", "114", "140", "104", "105", "151", "106", "108", "173", "174", "224")
+# Only the deliberately supported controls may write vendor properties.
+REQUESTS = {
+    "PIR sensitivity": ("151", {str(n): n for n in range(1, 11)}),
+    "SD recording length": ("105", {"10 seconds": 5, "20 seconds": 3}),
+    "SD recording": ("140", {"Off": 0, "On": 1}),
+    "Motion detection": ("106", {"Off": 0, "On": 1}),
+    "Human detection": ("108", {"Off": 0, "On": 1}),
+    "Daytime human detection": ("174", {"Off": 0, "On": 1}),
+    "Nighttime human detection": ("173", {"Off": 0, "On": 1}),
+    "Human detection precision": ("224", {str(n): n for n in range(1, 6)}),
+}
+
+
+def account(email, password):
+    from cloudedge.client import AppProfile, CloudEdgeClient
+
+    class Client(CloudEdgeClient):
+        def _load_session_cache(self):
+            return None
+
+        def _save_session_cache(self, session_data):
+            pass
+
+    profile = AppProfile(source_app="81", partner_id="81", p2p_brand="81",
+                         app_version="5.5.2", app_version_code="552")
+    client = Client(email, password, "GB", "+44", app_profile=profile, enable_network_ping=False)
+    client.logger = logging.Logger(__name__, level=logging.CRITICAL + 1)
+    return client
+
+
+def authorize(settings, email, password):
+    """Bind the optional session to the exact configured camera and owner."""
+    config = load_profile(settings)
+    device = config["device"]
+    serial = device["snNum"]
+    client = account(email.strip(), password)
+    try:
+        if not client.authenticate():
+            raise ValueError
+        rows = client._get_owned_devices(enhance=False)
+        if not any(str(row.get("serial_number")) == serial
+                   and str(row.get("device_id")) == str(device["deviceID"])
+                   and row.get("host_key") == device["hostKey"] for row in rows):
+            raise ValueError
+        session = client.session_data
+        if str(session["userID"]) != str(config["profile"]["extra_params"]["clientid"]):
+            raise ValueError
+        token = client._device_tokens[client._format_sn(serial)]
+        return {"email": email.strip(), "session": deepcopy(session),
+                "token": dict(token), "serial": serial, "device": str(device["deviceID"])}
+    finally:
+        client._session.close()
+
+
+def restore(saved):
+    client = account(saved["email"], "")
+    client.session_data = deepcopy(saved["session"])
+    client.BASE_URL = client.session_data["apiServer"]
+    client.OPENAPI_BASE_URL = client.session_data["openapiServer"]
+    client._device_tokens[client._format_sn(saved["serial"])] = dict(saved["token"])
+    return client
+
+
+class Cloud:
+    def __init__(self, hass, entry):
+        self.hass = hass
+        self.entry = entry
+        self.push = entry.options.get("motion_push", False)
+        self.controls = entry.options.get("vendor_controls", False)
+        self.saved = entry.data["vendor_session"]
+        self.values = {}
+        self.observed = None
+        self.listeners = set()
+        self.events = set()
+        self.lock = asyncio.Lock()
+        self.client = None
+        self.listener = None
+        self.closed = False
+        self.connected = False
+        self.status = "starting"
+
+    def notify(self):
+        for callback in tuple(self.listeners):
+            callback()
+
+    def on_motion(self, device, name, code, motion, *_):
+        if motion and str(device) == self.saved["device"] and code in (1, 2):
+            self.hass.loop.call_soon_threadsafe(self.motion, "pir" if code == 1 else "motion")
+
+    def motion(self, kind):
+        if self.closed:
+            return
+        for callback in tuple(self.events):
+            callback(kind)
+        if self.entry.options.get("motion_alerts"):
+            from homeassistant.components import persistent_notification
+            persistent_notification.async_create(
+                self.hass, "The camera reported motion via ieGeek Cam.",
+                title=self.entry.title, notification_id=f"iegeek_motion_{self.entry.entry_id}",
+            )
+
+    def connection(self, connected):
+        if not self.closed:
+            self.connected = connected
+            self.notify()
+
+    def start_listener(self):
+        from cloudedge.mqtt import CloudEdgeMqttListener
+
+        if not self.client.get_mqtt_config():
+            self.client.refresh_mqtt_config()
+        self.listener = CloudEdgeMqttListener(
+            self.client, on_motion=self.on_motion,
+            on_connect=lambda: self.hass.loop.call_soon_threadsafe(self.connection, True),
+            on_disconnect=lambda: self.hass.loop.call_soon_threadsafe(self.connection, False),
+        )
+        self.listener.start()
+
+    async def start(self):
+        async with self.lock:
+            if self.closed:
+                return
+            try:
+                self.client = await self.hass.async_add_executor_job(restore, self.saved)
+                await self.read()
+            except Exception:
+                self.status = "refresh_failed"
+                self.notify()
+            if self.client and self.entry.options.get("motion_push"):
+                try:
+                    await self.hass.async_add_executor_job(self.start_listener)
+                except Exception:
+                    _LOGGER.warning("Motion subscription unavailable. Check the owner session")
+
+    async def read(self):
+        raw = await self.hass.async_add_executor_job(
+            self.client.get_device_config, self.saved["serial"], list(CODES))
+        values = raw.get("iot")
+        if not isinstance(values, dict) or not any(code in values for code in CODES):
+            raise ValueError
+        self.values = {k: int(v) for k, v in values.items()
+                       if k in CODES and type(v) in (str, int) and str(v).isdigit()
+                       and len(str(v)) <= 3}
+        self.observed = datetime.now(UTC)
+        self.status = "ready"
+        self.notify()
+
+    async def refresh(self):
+        async with self.lock:
+            try:
+                await self.read()
+            except Exception:
+                self.status = "refresh_failed"
+                self.notify()
+                raise HomeAssistantError("Cannot read ieGeek status. Reconnect in Configure.") from None
+
+    async def request(self, name, option):
+        code, choices = REQUESTS[name]
+        params = {code: choices[option]}
+        if code == "105":
+            params["104"] = 0
+        async with self.lock:
+            try:
+                ok = await self.hass.async_add_executor_job(
+                    self.client.set_device_config, self.saved["serial"], params,
+                    False)
+            except Exception:
+                ok = False
+            if not ok:
+                raise HomeAssistantError("The vendor did not confirm the request. Refresh status before retrying.")
+            try:
+                await self.read()
+            except Exception:
+                self.status = "refresh_failed"
+                self.notify()
+
+    async def close(self):
+        self.closed = True
+        async with self.lock:
+            if self.listener:
+                await self.hass.async_add_executor_job(self.listener.stop)
+            if self.client:
+                await self.hass.async_add_executor_job(self.client._session.close)

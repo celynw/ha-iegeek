@@ -18,6 +18,7 @@
     "http",
     "media_source",
     "network",
+    "persistent_notification",
     "stream"
   ],
   "dhcp": [
@@ -31,8 +32,9 @@
   "issue_tracker": "https://github.com/celynw/ha-iegeek/issues",
   "requirements": [
     "aiortc==1.18.0",
+    "paho-mqtt==2.1.0",
     "pycloudedge==0.4.0",
     "pycryptodome==3.23.0"
   ],
-  "version": "0.6.0"
+  "version": "0.7.0"
 }

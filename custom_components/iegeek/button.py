@@ -17,6 +17,9 @@ from .entity import IeGeekEntity
 
 
 async def async_setup_entry(hass, entry, async_add_entities):
+    if "vendor_live" in entry.data:
+        async_add_entities([RefreshCloud(entry)])
+        return
     if command := entry.runtime_data.probe_command:
         if entry.runtime_data.data.status.startup_preferences is not None:
             async_add_entities([DeliverPreferences(entry, "deliver_preferences")])
@@ -171,3 +174,14 @@ class TakeSnapshot(IeGeekEntity, ButtonEntity):
             ) from exc
         finally:
             coordinator.snapshot_task = None
+
+
+class RefreshCloud(ButtonEntity):
+    _attr_name = "ieGeek Refresh vendor status"
+
+    def __init__(self, entry):
+        self.cloud = entry.runtime_data.cloud
+        self._attr_unique_id = f"{entry.unique_id}:refresh_vendor"
+
+    async def async_press(self):
+        await self.cloud.refresh()

@@ -2,14 +2,30 @@
   "options": {
     "step": {
       "init": {
-        "title": "Live playback",
+        "title": "Playback and optional vendor features",
+        "description": "Video works without these extras. Enabling vendor features saves your email and account session in Home Assistant and backups. Your password is discarded. Disable to remove the saved session.",
         "data": {
-          "use_hls": "Use HLS instead of WebRTC"
+          "use_hls": "Use HLS instead of WebRTC",
+          "vendor": "Connect to ieGeek for camera status",
+          "email": "ieGeek Cam email",
+          "password": "ieGeek Cam password",
+          "motion_push": "Receive vendor motion events",
+          "motion_alerts": "Show motion notifications in Home Assistant",
+          "vendor_controls": "Allow camera setting requests through ieGeek"
         },
         "data_description": {
-          "use_hls": "Try this if your browser cannot play the camera’s H.264 video over WebRTC. HLS adds buffering."
+          "use_hls": "Try this if your browser cannot play H.264 over WebRTC. HLS adds buffering.",
+          "vendor": "Enter both login fields to connect or renew. Sign-in may log out the app. Status refreshes at setup and on request.",
+          "motion_push": "Keeps a vendor connection open for this camera. Use one camera per owner account for push.",
+          "motion_alerts": "Requires vendor motion events.",
+          "vendor_controls": "Requires vendor status. Requests can change settings and affect SD recording."
         }
       }
+    },
+    "error": {
+      "login_required": "Enter your email and password to connect.",
+      "login_failed": "Could not verify this camera. Check your owner login and pairing.",
+      "push_in_use": "Another camera on this account already uses vendor push."
     },
     "abort": {
       "not_standalone": "This option requires a standalone camera."

@@ -1,4 +1,6 @@
 """Verify one-time account selection without contacting the vendor."""
+import asyncio
+import json
 
 import pytest
 from homeassistant import config_entries
@@ -167,3 +169,72 @@ async def test_core_dhcp_matcher(hass, monkeypatch):
     assert await suggestion() == "192.0.2.61"
     watcher.async_process_client("192.0.2.62", "123456780", "dc1ed5000002")
     assert await suggestion() is None
+
+
+async def test_optional_vendor(hass, monkeypatch):
+    from unittest.mock import Mock
+    from homeassistant.helpers import entity_registry
+    from pytest_homeassistant_custom_component.common import MockConfigEntry
+    from custom_components.iegeek import cloud
+    from cloudedge.mqtt import CloudEdgeMqttListener
+
+    manager = hass.config_entries
+    settings = dict(bind_ip="192.0.2.10", camera_ip="192.0.2.11",
+                    identity=dict(serial_number="123456789", device_id=12,
+                                  host_key="media-key", owner_user_id=34))
+    entry = MockConfigEntry(domain="iegeek", unique_id="camera:fixture",
+                            data={"vendor_live": settings})
+    entry.add_to_hass(hass)
+    client = Mock(session_data={"userID": 34, "apiServer": "fixture", "openapiServer": "fixture"},
+                  _device_tokens={"serial": {"token": "fixture", "t":"1"}})
+    client._format_sn.return_value = "serial"
+    client._get_owned_devices.return_value = [dict(serial_number="123456789", device_id=12, host_key="media-key")]
+    client.get_device_config.return_value = {"iot": {"154": 27, "156": 2, "1007": 98, "114": 1, "105": 5}}
+    client.set_device_config.return_value = True
+    monkeypatch.setattr(cloud, "account", lambda *args: client)
+    monkeypatch.setattr(CloudEdgeMqttListener, "start", lambda self: True)
+    client.get_mqtt_config.return_value = dict(mqtt_host="fixture.invalid", mqtt_port=443,
+        mqtt_access_id="id", mqtt_signature="example", user_id=34)
+    assert await manager.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    client.authenticate.assert_not_called()
+
+    async def options(**values):
+        step = await manager.options.async_init(entry.entry_id)
+        result = await manager.options.async_configure(step["flow_id"], values)
+        assert result["type"] is FlowResultType.CREATE_ENTRY
+        await hass.async_block_till_done()
+        if entry.runtime_data.cloud:
+            async with asyncio.timeout(4):
+                while entry.runtime_data.cloud.listener is None:
+                    await asyncio.sleep(.01)
+
+    await options(vendor=True, email="@".join(("user","example.invalid")),
+                  password="not-saved", motion_push=True, motion_alerts=True, vendor_controls=True)
+    assert "not-saved" not in repr((entry.data,entry.options))
+    state = entry.runtime_data.cloud
+    client.set_device_config.assert_not_called()
+    assert state.status == "ready"
+    ids = entity_registry.async_entries_for_config_entry(entity_registry.async_get(hass), entry.entry_id)
+    def lookup(suffix):
+        return hass.states.get(next(e.entity_id for e in ids if e.unique_id.endswith(suffix)))
+    assert lookup(":vendor_154").state == "27"
+    assert lookup(":vendor_156").state == "charged"
+    assert lookup(":vendor_1007").state == "98"
+    assert lookup(":vendor_114").state == "normal"
+    assert lookup(":vendor_105").state == "10"
+    assert lookup(":vendor_motion").state == "unknown"
+    for device, code in (("99", 1), ("12", 11)):
+        state.listener._dispatch(json.dumps({"evt": code,"deviceID": device}).encode())
+    await hass.async_block_till_done()
+    assert lookup(":vendor_motion").state == "unknown"
+    state.listener._dispatch(b'{"params":{"result":{"evt":"1","deviceID":"12"}}}')
+    await hass.async_block_till_done()
+    assert lookup(":vendor_motion").attributes["event_type"] == "pir"
+    await state.request("SD recording length", "20 seconds")
+    client.set_device_config.assert_called_once_with("123456789", {"104":0, "105":3}, False)
+    assert lookup(":vendor_105").state == "10"
+    await options(vendor=False)
+    assert "vendor_session" not in entry.data and state.closed
+    assert entry.runtime_data.cloud is None
+    assert await manager.async_unload(entry.entry_id)

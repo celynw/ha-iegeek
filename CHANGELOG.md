@@ -4,6 +4,19 @@ We follow [Semantic Versioning](https://semver.org/). During initial development
 minor versions introduce features or breaking changes. Patch versions contain
 backward-compatible fixes. Breaking changes will include upgrade instructions.
 
+## 0.7.0
+
+Optional vendor features are off by default. In **Configure**, enable
+camera status to see battery, charging, Wi-Fi and SD information. Choose
+motion events, panel alerts and setting requests separately.
+
+Enabling this connection stores your email, session and device token in
+Home Assistant and backups. Your password is discarded. Signing in may
+log the phone app out. Live video continues without this extra session.
+
+Verified status reads on a GB account. Motion and settings were tested
+with fixtures only. Vendor readback does not prove camera persistence.
+
 ## 0.6.0
 
 Live view now defaults to native WebRTC. Compressed H.264 goes to the
