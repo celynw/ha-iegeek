@@ -15,11 +15,27 @@ from uuid import uuid4
 
 from .backend import BackendProtocolError, BackendUnavailable
 from .backend import card_wire as wire
-from .backend.sd import SdCard, MAX_CACHED_CLIPS
+from .backend.sd import SdCard, MAX_CACHED_CLIPS, _day_intervals, _day_clips
 
 
 class MissingPlaybackReply(BackendProtocolError):
     """The session ended without a matching playback reply."""
+
+
+def marked_days(month, bits):
+    count = monthrange(month.year, month.month)[1]
+    if (not isinstance(bits, list) or not count <= len(bits) <= 31
+            or not all(type(b) is int and b in (0, 1) for b in bits)):
+        raise BackendProtocolError("Invalid SD calendar")
+    return [month.replace(day=i + 1) for i, bit in enumerate(bits[:count]) if bit]
+
+
+def read_reply(frame, seq):
+    reply = json.loads(wire.parse_response_frame(frame, seq))
+    if reply["http_code"] != 200:
+        raise ValueError
+    result = reply["http_result"]
+    return json.loads(result) if isinstance(result, str) else result
 
 
 class Operation:
@@ -34,6 +50,11 @@ class Operation:
         self.size = 0
         self.error = False
         self.result = None
+        self.index = {}
+        self.fresh_days = set()
+        self.remaining = []
+        self.followup = None
+        self.deadline = None
 
     def finish(self):
         self.loop.call_soon_threadsafe(self.done.set)
@@ -70,7 +91,8 @@ class Operation:
                     if cmd in (VVP_CMD_START_LIVE, VVP_CMD_STOP):
                         start = cmd == VVP_CMD_START_LIVE
                         if start:
-                            op.sequences.add(seq)
+                            if not op.month or op.result is None:
+                                op.sequences.add(seq)
                         if op.clip:
                             at = op.clip.start
                             selection = struct.pack("<IH10B", 0, at.year, at.month, at.day,
@@ -80,6 +102,8 @@ class Operation:
                                 stream_id=16 if start else 1,
                             ) + (selection if start else bytes(16))
                         elif start:
+                            if op.month and op.result is not None:
+                                return
                             body = (wire.build_sd_month_http_request(op.month, key) if op.month
                                     else wire.build_sd_day_http_request(op.day, key))
                             data = build_vvp_packet(wire.HTTP_REQUEST_COMMAND, seq, key,
@@ -91,7 +115,14 @@ class Operation:
             def inspect_response(self, payload):
                 iva = kcp.parse_iva_frame(payload)
                 frame = iva[3] if iva and iva[0] == kcp.IVA_TYPE_DATA else payload
-                op.observe(frame)
+
+                def request_day(day, seq):
+                    body = wire.build_sd_day_http_request(day, key)
+                    packet = build_vvp_packet(wire.HTTP_REQUEST_COMMAND, seq, key,
+                        param=len(body), licence_id=licence)[:wire.HEADER_SIZE] + body
+                    self.send_iva_data(packet)
+
+                op.observe(frame, request_day)
 
             def process_input(self, raw):
                 item = super().process_input(raw)
@@ -107,10 +138,37 @@ class Operation:
 
         return CardTunnel
 
-    def observe(self, frame):
+    def _start_budget(self):
+        if not self.done.is_set():
+            self.deadline = self.loop.call_later(3, self.done.set)
+
+    def _next_day(self, request_day):
+        if self.done.is_set() or not self.remaining:
+            self.finish()
+            return
+        day = self.remaining.pop()
+        seq = 1000 + day.day
+        self.followup = (day, seq)
+        try:
+            request_day(day, seq)
+        except OSError:
+            self.finish()
+
+    def observe(self, frame, request_day=None):
         if len(frame) < wire.HEADER_SIZE or not frame.startswith(b"VVP\x99"):
             return
         seq, cmd = struct.unpack_from(">II", frame, 8)
+        if self.followup and seq == self.followup[1] and cmd == wire.HTTP_RESPONSE_COMMAND:
+            day, _ = self.followup
+            self.followup = None
+            try:
+                self.index[day] = _day_clips(_day_intervals(day, read_reply(frame, seq)))
+            except (KeyError, TypeError, ValueError, OverflowError):
+                # The calendar remains usable. Fetch the missing day on demand.
+                self.finish()
+                return
+            self._next_day(request_day)
+            return
         if seq not in self.sequences:
             return
         if self.clip:
@@ -121,12 +179,15 @@ class Operation:
                     self.finish()
         elif cmd == wire.HTTP_RESPONSE_COMMAND:
             try:
-                reply = json.loads(wire.parse_response_frame(frame, seq))
-                if reply["http_code"] != 200:
-                    raise ValueError
-                result = reply["http_result"]
-                self.result = json.loads(result) if isinstance(result, str) else result
-            except (KeyError, TypeError, ValueError):
+                self.result = read_reply(frame, seq)
+                if self.month and request_day:
+                    self.sequences.clear()
+                    self.remaining = [day for day in marked_days(self.month, self.result)
+                                      if day not in self.fresh_days]
+                    self.loop.call_soon_threadsafe(self._start_budget)
+                    self._next_day(request_day)
+                    return
+            except (KeyError, TypeError, ValueError, BackendProtocolError):
                 self.error = True
             self.finish()
 
@@ -142,6 +203,8 @@ class Operation:
             worker.cancel()
             finished.cancel()
             await asyncio.gather(worker, finished, return_exceptions=True)
+            if self.deadline:
+                self.deadline.cancel()
         if self.clip:
             if self.size > 48 * 1024 * 1024:
                 raise BackendProtocolError("SD clip exceeds the 48 MiB playback limit")
@@ -176,6 +239,15 @@ class DirectCard(SdCard):
         self._waiters = {}
         self._calendar = OrderedDict()
 
+    def _remember(self, key, result):
+        self._calendar.pop(key, None)
+        kind, day = key
+        # Keep current-day results short-lived so new events appear promptly.
+        ttl = 1800 if kind == "day" and day < date.today() else 60
+        self._calendar[key] = (monotonic() + ttl, result)
+        if len(self._calendar) > 64:
+            self._calendar.popitem(last=False)
+
     async def _read(self, key, load):
         """Share pending reads and serialize distinct requests on one camera."""
         if self._closed:
@@ -188,11 +260,11 @@ class DirectCard(SdCard):
 
         async def run():
             async with self._queue:
+                if key in self._calendar and self._calendar[key][0] > monotonic():
+                    return self._calendar[key][1]
                 result = await load(key[1])
                 if key[0] != "clip":
-                    self._calendar[key] = (monotonic() + 60, result)
-                    if len(self._calendar) > 32:
-                        self._calendar.popitem(last=False)
+                    self._remember(key, result)
                 return result
 
         def finished(task):
@@ -248,12 +320,16 @@ class DirectCard(SdCard):
         async with self._session():
             if field == "month":
                 month = date.fromisoformat(value + "-01")
-                bits = await self.execute(Operation(month=month))
-                count = monthrange(month.year, month.month)[1]
-                if (not isinstance(bits, list) or not count <= len(bits) <= 31
-                        or not all(type(b) is int and b in (0, 1) for b in bits)):
-                    raise BackendProtocolError("Invalid SD calendar")
-                return {"days": [i+1 for i, marked in enumerate(bits[:count]) if marked]}
+                op = Operation(month=month)
+                op.fresh_days = {d for (kind, d), (expires, _) in self._calendar.items()
+                                 if kind == "day" and expires > monotonic()}
+                days = marked_days(month, await self.execute(op))
+                for day in op.fresh_days:
+                    if day.replace(day=1) == month and day not in days:
+                        self._calendar.pop(("day", day), None)
+                for day, clips in op.index.items():
+                    self._remember(("day", day), clips)
+                return {"days": [d.day for d in days]}
             return {"intervals": await self.execute(Operation(day=date.fromisoformat(value)))}
 
     async def prepare(self, clip):

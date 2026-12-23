@@ -4,6 +4,13 @@ We follow [Semantic Versioning](https://semver.org/). During initial development
 minor versions introduce features or breaking changes. Patch versions contain
 backward-compatible fixes. Breaking changes will include upgrade instructions.
 
+## 0.9.0
+
+Open a month to fetch the recording lists for its marked days in the
+same camera session. This loads timestamps and durations only. If the
+camera is slow, remaining days load when selected. Past day listings
+stay in memory for up to 30 minutes.
+
 ## 0.8.2
 
 Media uses a simple play symbol and a shorter **SD card** label for

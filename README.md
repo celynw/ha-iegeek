@@ -85,7 +85,12 @@ Close all live viewers and open **Media → ieGeek recordings → SD card**
 for your camera. Open the current month or choose **Older dates** to
 check another month. The date picker does not query the camera until
 you select a month. Only days with recordings appear within a month.
-Month and day results stay in memory for one minute. Times follow the
+Opening a month loads clip times and durations for the recorded days,
+newest first, with up to three extra seconds in the same connection.
+Any missing day loads when selected. Videos download only on playback.
+The month and today's listings are cached for one minute. Earlier days
+are cached for up to 30 minutes. Older recordings may be overwritten
+before the list refreshes. Times follow the
 camera clock. Each calendar or playback request can wake the camera.
 The integration leaves recording settings unchanged.
 

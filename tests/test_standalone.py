@@ -324,3 +324,56 @@ async def test_one_browser_leaves_shared_read():
         resume.set()
         assert await second == (day,)
     await card.close()
+
+
+@pytest.mark.parametrize("partial", [False, True])
+async def test_month_index(monkeypatch, partial):
+    from datetime import date
+    from custom_components.iegeek import card
+    from custom_components.iegeek.backend import card_wire as wire
+    from custom_components.iegeek.relay import Relay
+
+    clock = [0]
+    monkeypatch.setattr(card, "monotonic", lambda: clock[0])
+    hub = Relay({}, None, None)
+    sd = card.DirectCard(hub)
+    first = date(2020, 2, 1)
+    last = first.replace(day=29)
+    sessions = []
+    requested = []
+
+    def reply(seq, result):
+        body = json.dumps(dict(http_code=200, http_result=result)).encode()
+        return wire.HEADER.pack(wire.VVP_MAGIC, 1, seq, wire.HTTP_RESPONSE_COMMAND,
+                                bytes(32), len(body)) + body
+
+    async def session(epoch, op):
+        sessions.append(op)
+        if op.day:
+            op.result = ["010000-010010"]
+            return
+
+        def request(day, seq):
+            requested.append(day)
+            packet = reply(seq, ["010000-010010"])
+            op.observe(packet[:-1] if partial and day == first else packet, request)
+
+        op.sequences.add(1)
+        bits = [1] + [0] * 27 + [1] if clock[0] == 0 else [0] * 29
+        op.observe(reply(1, bits), request)
+        await op.done.wait()
+        op.deadline.cancel()
+
+    hub.session = session
+    assert await sd.month(first) == (last, first)
+    assert requested == [last, first]
+    assert (await sd.day(last))[0].seconds == 10
+    assert len(sessions) == 1
+    assert (await sd.day(first))[0].seconds == 10
+    assert len(sessions) == 1 + partial
+    clock[0] = 70
+    assert await sd.day(last)
+    assert len(sessions) == 1 + partial
+    assert await sd.month(first) == ()
+    assert ("day", last) not in sd._calendar
+    await sd.close()
