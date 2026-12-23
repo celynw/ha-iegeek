@@ -100,13 +100,12 @@ async def check_player(hass, hass_client, hass_ws_client, settings, before_play=
     assert [item.title for item in root.children] == ["SD card"]
     folder = f"{entry.entry_id}/sd"
     card = entry.runtime_data.sd_card
-    with patch.object(card, "execute", AsyncMock(side_effect=[
+    from datetime import date
+    with patch("custom_components.iegeek.media_source._sd_months", return_value=(date(2026,12,1),)), patch.object(card, "execute", AsyncMock(side_effect=[
         [1] + [0] * 30, ["120000-120010"],
     ])):
         months = await source.async_browse_media(Mock(identifier=folder))
-        assert months.children[-1].title == "Older dates"
-        older = await source.async_browse_media(Mock(identifier=folder + "/older"))
-        assert older.children
+        assert [m.title for m in months.children] == ["December 2026"]
         days = await source.async_browse_media(Mock(identifier=folder + "/2026-12"))
         assert days.children[0].title == "2026-12-01"
         assert len(days.children) == 1
@@ -123,6 +122,10 @@ async def check_player(hass, hass_client, hass_ws_client, settings, before_play=
     assert diagnostics["reconnects"].disabled_by is None
     camera_id, = [entity.entity_id for entity in entities if entity.entity_id.startswith("camera.")]
     try:
+        with patch.object(card, "execute", AsyncMock(return_value=[1] + [0] * 30)):
+            response = await hass.services.async_call("iegeek", "check_sd_year",
+                {"entity_id": camera_id, "year": 2022}, blocking=True, return_response=True)
+            assert response[camera_id]["months"] == ["2022-12"]
         websocket = await hass_ws_client()
         client = await hass_client()
         if sample:
@@ -147,16 +150,29 @@ async def check_player(hass, hass_client, hass_ws_client, settings, before_play=
                 )
                 assert duplicate.url == resolved.url
                 assert (await source.async_resolve_media(item)).url == resolved.url
+                other = Mock(identifier=folder + "/2026-12-01T12:01:00/5")
+                later = await source.async_resolve_media(other)
+                assert later.url != resolved.url
+                execute.assert_not_awaited()
+                async with client.get(later.url) as response:
+                    assert response.status == 200
+                    assert "no-store" in response.headers["Cache-Control"]
+                    video = await response.read()
                 execute.assert_awaited_once()
-            async with client.get(resolved.url) as response:
-                assert response.status == 200
-                assert "no-store" in response.headers["Cache-Control"]
-                video = await response.read()
+                assert execute.await_args.args[0].clip.start.minute == 1
+                async with client.get(later.url, headers={"Range": "bytes=0-31"}) as response:
+                    assert response.status == 206
+                    assert await response.read() == video[:32]
+                execute.assert_awaited_once()
+                async with client.get(resolved.url) as response:
+                    assert response.status == 200
+                    await response.read()
+                assert execute.await_args.args[0].clip.start.minute == 0
             def count():
                 with av.open(io.BytesIO(video)) as container:
                     return sum(1 for _ in container.decode(video=0))
             assert await asyncio.to_thread(count) == 125
-            cached = card.saved(resolved.url.rsplit("/", 1)[-1])
+            cached = await card.playback_file(resolved.url.rsplit("/", 1)[-1])
             assert await asyncio.to_thread(cached.exists)
         if before_play:
             await before_play()
@@ -195,14 +211,14 @@ async def test_sd_responses():
 
     month = date(2026, 12, 1)
     assert b"202612" in wire.build_sd_month_http_request(month, "example")
-    body = b'{"http_code":200,"http_result":"[1,0]"}'
+    body = json.dumps({"http_code": 200, "http_result": json.dumps([1] + [0]*30)}).encode()
     header = wire.HEADER.pack(wire.VVP_MAGIC, 1, 7, wire.HTTP_RESPONSE_COMMAND, bytes(32), len(body))
     op = Operation(month=month)
     op.observe(header + body)
     assert op.result is None
     op.sequences.add(7)
     op.observe(header + body)
-    assert op.result == [1, 0]
+    assert op.result == [1] + [0]*30
     bad = Operation(month=month)
     bad.sequences.add(7)
     bad.observe(header + body[:-1])
@@ -377,3 +393,77 @@ async def test_month_index(monkeypatch, partial):
     assert await sd.month(first) == ()
     assert ("day", last) not in sd._calendar
     await sd.close()
+
+
+async def test_confirmed_months_across_gaps():
+    from datetime import date
+    from custom_components.iegeek import card
+    from custom_components.iegeek.backend import card_wire as wire
+    from custom_components.iegeek.relay import Relay
+
+    hub = Relay({}, None, None)
+    sd = card.DirectCard(hub)
+    anchor = date(2026, 2, 1)
+    older = date(2025, 5, 1)
+    calls = []
+
+    async def session(epoch, op):
+        calls.append(op)
+        def answer(seq, present):
+            body = json.dumps(dict(http_code=200, http_result=[int(present)] + [0]*30)).encode()
+            packet = wire.HEADER.pack(wire.VVP_MAGIC, 1, seq, wire.HTTP_RESPONSE_COMMAND,
+                                      bytes(32), len(body)) + body
+            op.observe(packet, lambda day, sid: answer(sid, day == older and len(calls) == 1))
+
+        op.sequences.add(1)
+        answer(1, False)
+        await op.done.wait()
+        op.deadline.cancel()
+
+    hub.session = session
+    assert await sd.recorded_months(anchor) == [older]
+    assert len(calls[0].month_results) == 11
+    assert await sd.check_year(2025) == {"months": [], "months_checked": 12, "unchecked_months": []}
+    assert await sd.recorded_months(anchor) == []
+    assert len(calls) == 2
+    await sd.close()
+
+
+async def test_player_disconnected():
+    from aiohttp import web
+    from custom_components.iegeek.media_source import SdClipView
+    stopped = asyncio.Event()
+
+    async def wait(token):
+        try:
+            await asyncio.Future()
+        finally:
+            stopped.set()
+
+    with pytest.raises(web.HTTPGone):
+        await SdClipView(None)._playback(Mock(transport=None), Mock(playback_file=wait), "fixture")
+    assert stopped.is_set()
+
+
+async def test_calendar_retry_once(monkeypatch):
+    from datetime import date
+    from custom_components.iegeek import card
+    from custom_components.iegeek.backend import card_wire as wire
+
+    def packet(seq, code):
+        body = json.dumps(dict(http_code=code, http_result=[1] + [0]*30)).encode()
+        return wire.HEADER.pack(wire.VVP_MAGIC, 1, seq, wire.HTTP_RESPONSE_COMMAND,
+                                bytes(32), len(body)) + body
+
+    op = card.Operation(month=date(2026, 12, 1))
+    op.sequences.add(100)
+    op.retry_at = 1
+    op.observe(packet(100, 500))
+    assert not op.error
+    sent = []
+    monkeypatch.setattr(card, "monotonic", lambda: 2)
+    for _ in range(3):
+        op.retry_calendar(lambda d, seq: sent.append((d, seq)))
+    assert sent == [(op.month, 101)]
+    op.observe(packet(101, 200))
+    assert op.result[0] == 1 and not op.error

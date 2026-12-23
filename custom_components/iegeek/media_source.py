@@ -1,5 +1,6 @@
 """Browse NAS and camera SD recordings through Home Assistant."""
 
+import asyncio
 from datetime import date, timedelta
 import re
 
@@ -212,27 +213,16 @@ class IeGeekMediaSource(MediaSource):
         months = _sd_months(entry.runtime_data)
         standalone = "vendor_live" in entry.data
         if not path:
-            choices = [
-                _directory(f"{root}/{month:%Y-%m}", month.strftime("%B %Y")) for month in months
-            ]
             if standalone:
-                choices.append(_directory(f"{root}/older", "Older dates"))
-            return _directory(root, "SD card", choices)
-
-        if standalone and re.fullmatch(r"older(?:/[0-9]{4})?", path):
-            # This is a date picker. Only selecting a month contacts the camera.
-            current = months[0]
-            year = int(path[6:]) if "/" in path else current.year
-            if not 1 <= year <= current.year:
-                raise BrowseError("Invalid year")
-            last = current.month - 1 if year == current.year else 12
-            choices = [
-                _directory(f"{root}/{year:04d}-{m:02d}", date(year, m, 1).strftime("%B %Y"))
-                for m in range(last, 0, -1)
-            ]
-            if year > 1:
-                choices.append(_directory(f"{root}/older/{year-1:04d}", str(year - 1)))
-            return _directory(f"{root}/{path}", "Choose a month", choices)
+                try:
+                    months = await card.recorded_months(months[0])
+                except (BackendUnavailable, BackendProtocolError) as exc:
+                    raise BrowseError(str(exc)) from exc
+                if _sd_card(self.hass, entry_id) is not card:
+                    raise BrowseError("The camera's SD card is unavailable")
+            return _directory(root, "SD card", [
+                _directory(f"{root}/{month:%Y-%m}", month.strftime("%B %Y")) for month in months
+            ])
 
         if "T" in path:
             try:
@@ -283,7 +273,11 @@ class IeGeekMediaSource(MediaSource):
             if card is not None:
                 try:
                     clip = SdClip.from_identifier(recording.removeprefix("sd/"))
-                    prepared = await card.prepare(clip)
+                    entry = self.hass.config_entries.async_get_entry(entry_id)
+                    if "vendor_live" in entry.data:
+                        prepared = card.playback_ticket(clip)
+                    else:
+                        prepared = await card.prepare(clip)
                 except (ValueError, BackendUnavailable, BackendProtocolError) as exc:
                     raise Unresolvable(str(exc)) from exc
                 if _sd_card(self.hass, entry_id) is card:
@@ -311,7 +305,7 @@ class SavedClipView(HomeAssistantView):
 
 
 class SdClipView(HomeAssistantView):
-    """Serve SD clips prepared by the authenticated media source."""
+    """Resolve a fixed selection when the authenticated player requests it."""
 
     url = SD_CLIP_URL
     name = "api:iegeek:sd_recording"
@@ -320,8 +314,29 @@ class SdClipView(HomeAssistantView):
     def __init__(self, hass):
         self.hass = hass
 
+    async def _playback(self, request, card, recording):
+        # Release this viewer's wait if the browser closes the player or
+        # switches clips. Other viewers can still be using the same download.
+        task = asyncio.create_task(card.playback_file(recording))
+        try:
+            while not task.done():
+                await asyncio.wait((task,), timeout=0.25)
+                if request.transport is None or request.transport.is_closing():
+                    raise web.HTTPGone()
+            return task.result()
+        finally:
+            if not task.done():
+                task.cancel()
+            await asyncio.gather(task, return_exceptions=True)
+
     async def get(self, request, entry_id, recording):
         if (card := _sd_card(self.hass, entry_id)) is not None:
-            if path := card.saved(recording):
+            entry = self.hass.config_entries.async_get_entry(entry_id)
+            try:
+                path = (await self._playback(request, card, recording) if "vendor_live" in entry.data
+                        else card.saved(recording))
+            except (BackendProtocolError, BackendUnavailable) as exc:
+                raise web.HTTPServiceUnavailable(text=str(exc)) from exc
+            if path and _sd_card(self.hass, entry_id) is card:
                 return web.FileResponse(path, headers={"Content-Type": MIME_TYPE, "Cache-Control": "private, no-store"})
         raise web.HTTPNotFound

@@ -61,6 +61,14 @@ class DirectCamera(Camera):
         self._source = LiveSource(self._relay,
                                   capture=direct_capture, first_timeout=100)
 
+    async def async_check_sd_year(self, year):
+        from .backend import BackendProtocolError, BackendUnavailable
+
+        try:
+            return await self._relay.sd_card.check_year(year)
+        except (BackendProtocolError, BackendUnavailable) as exc:
+            raise HomeAssistantError(str(exc)) from exc
+
     async def stream_source(self):
         return await self._source.source()
 

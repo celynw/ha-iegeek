@@ -20,3 +20,22 @@ clear_human_area:
     entity:
       integration: iegeek
       domain: camera
+check_sd_year:
+  name: Check SD year
+  description: Check a calendar year on a standalone camera and list months with recordings in Media until the integration reloads.
+  target:
+    entity:
+      integration: iegeek
+      domain: camera
+  fields:
+    year:
+      name: Year
+      required: true
+      example: 2025
+      selector:
+        number:
+          min: 1
+          max: 9999
+          mode: box
+  response:
+    optional: true

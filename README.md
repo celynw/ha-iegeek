@@ -82,19 +82,24 @@ share one camera stream. Close all viewers to conserve battery.
 ## SD recordings
 
 Close all live viewers and open **Media → ieGeek recordings → SD card**
-for your camera. Open the current month or choose **Older dates** to
-check another month. The date picker does not query the camera until
-you select a month. Only days with recordings appear within a month.
-Opening a month loads clip times and durations for the recorded days,
-newest first, with up to three extra seconds in the same connection.
-Any missing day loads when selected. Videos download only on playback.
-The month and today's listings are cached for one minute. Earlier days
-are cached for up to 30 minutes. Older recordings may be overwritten
-before the list refreshes. Times follow the
-camera clock. Each calendar or playback request can wake the camera.
-The integration leaves recording settings unchanged.
+for your camera. Opening the card checks the current month and the
+preceding 11 months in one connection, including across gaps. Only
+months with recorded days appear. The scan allows up to five extra
+seconds after the first reply. An incomplete scan can miss a month.
 
-Playback is video only. Home Assistant downloads the selected interval
+For older footage or to recheck a year, run **ieGeek Local → Check SD
+year** in Home Assistant's Actions tool. Select the standalone camera,
+enter a year and reopen the SD card. The action reports which months
+have recordings and which could not be checked. Discovered months stay
+listed until a check reports them empty or the integration reloads.
+
+Calendar queries can wake the camera. They load timestamps and durations
+in camera time. Days missing from the index load on demand. Calendar
+and current-day results are cached for one minute, earlier days for up
+to 30 minutes. The camera may overwrite footage before a refresh.
+
+Playback is video only. Each selection has its own authenticated URL.
+When the player requests it, Home Assistant downloads the selected interval
 before playback, so longer recordings take longer to start. Intervals
 are split into clips of up to two minutes. Up to four prepared MP4s
 are cached in a temporary directory until eviction or integration unload.

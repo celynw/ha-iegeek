@@ -3,7 +3,7 @@
 import asyncio
 from calendar import monthrange
 from collections import OrderedDict
-from datetime import date
+from datetime import date, timedelta
 from fractions import Fraction
 import io
 import json
@@ -53,8 +53,12 @@ class Operation:
         self.index = {}
         self.fresh_days = set()
         self.remaining = []
+        self.month_queue = []
+        self.month_results = {}
+        self.month_pending = None
         self.followup = None
         self.deadline = None
+        self.retry_at = None
 
     def finish(self):
         self.loop.call_soon_threadsafe(self.done.set)
@@ -90,9 +94,13 @@ class Operation:
                     seq, cmd = struct.unpack_from(">II", data, 8)
                     if cmd in (VVP_CMD_START_LIVE, VVP_CMD_STOP):
                         start = cmd == VVP_CMD_START_LIVE
-                        if start:
-                            if not op.month or op.result is None:
-                                op.sequences.add(seq)
+                        if start and (not op.month or op.result is None):
+                            # Sequence zero went unanswered until the five-second
+                            # live retry. Keep calendar IDs separate from playback.
+                            if not op.clip and seq == 0:
+                                seq = 100
+                                op.retry_at = monotonic() + 0.75
+                            op.sequences.add(seq)
                         if op.clip:
                             at = op.clip.start
                             selection = struct.pack("<IH10B", 0, at.year, at.month, at.day,
@@ -112,17 +120,22 @@ class Operation:
                             return
                 return super().send_iva_data(data)
 
+            def request_date(self, day, seq):
+                body = (wire.build_sd_month_http_request(day, key)
+                        if seq >= 2000 or (seq == 101 and op.month)
+                        else wire.build_sd_day_http_request(day, key))
+                packet = build_vvp_packet(wire.HTTP_REQUEST_COMMAND, seq, key,
+                    param=len(body), licence_id=licence)[:wire.HEADER_SIZE] + body
+                self.send_iva_data(packet)
+
+            def flush_acks(self):
+                super().flush_acks()
+                op.retry_calendar(self.request_date)
+
             def inspect_response(self, payload):
                 iva = kcp.parse_iva_frame(payload)
                 frame = iva[3] if iva and iva[0] == kcp.IVA_TYPE_DATA else payload
-
-                def request_day(day, seq):
-                    body = wire.build_sd_day_http_request(day, key)
-                    packet = build_vvp_packet(wire.HTTP_REQUEST_COMMAND, seq, key,
-                        param=len(body), licence_id=licence)[:wire.HEADER_SIZE] + body
-                    self.send_iva_data(packet)
-
-                op.observe(frame, request_day)
+                op.observe(frame, self.request_date)
 
             def process_input(self, raw):
                 item = super().process_input(raw)
@@ -138,26 +151,50 @@ class Operation:
 
         return CardTunnel
 
+    def retry_calendar(self, request_date):
+        # Run on the transport thread, never concurrently with KCP input.
+        if self.retry_at is None or monotonic() < self.retry_at or self.done.is_set():
+            return
+        self.retry_at = None
+        self.sequences.add(101)
+        request_date(self.month or self.day, 101)
+
     def _start_budget(self):
         if not self.done.is_set():
-            self.deadline = self.loop.call_later(3, self.done.set)
+            self.deadline = self.loop.call_later(5 if self.month_queue else 3, self.done.set)
 
-    def _next_day(self, request_day):
-        if self.done.is_set() or not self.remaining:
+    def _next_query(self, request_date):
+        if self.done.is_set():
+            return
+        if self.month_queue:
+            day = self.month_queue.pop()
+            seq = 2000 + len(self.month_queue)
+            self.month_pending = (day, seq)
+        elif self.remaining:
+            day = self.remaining.pop()
+            seq = 1000 + day.day
+            self.followup = (day, seq)
+        else:
             self.finish()
             return
-        day = self.remaining.pop()
-        seq = 1000 + day.day
-        self.followup = (day, seq)
         try:
-            request_day(day, seq)
+            request_date(day, seq)
         except OSError:
             self.finish()
 
-    def observe(self, frame, request_day=None):
+    def observe(self, frame, request_date=None):
         if len(frame) < wire.HEADER_SIZE or not frame.startswith(b"VVP\x99"):
             return
         seq, cmd = struct.unpack_from(">II", frame, 8)
+        if self.month_pending and seq == self.month_pending[1] and cmd == wire.HTTP_RESPONSE_COMMAND:
+            month, _ = self.month_pending
+            self.month_pending = None
+            try:
+                self.month_results[month] = marked_days(month, read_reply(frame, seq))
+            except (KeyError, TypeError, ValueError, BackendProtocolError):
+                pass  # Leave this month unconfirmed, continue across gaps.
+            self._next_query(request_date)
+            return
         if self.followup and seq == self.followup[1] and cmd == wire.HTTP_RESPONSE_COMMAND:
             day, _ = self.followup
             self.followup = None
@@ -167,7 +204,7 @@ class Operation:
                 # The calendar remains usable. Fetch the missing day on demand.
                 self.finish()
                 return
-            self._next_day(request_day)
+            self._next_query(request_date)
             return
         if seq not in self.sequences:
             return
@@ -179,15 +216,21 @@ class Operation:
                     self.finish()
         elif cmd == wire.HTTP_RESPONSE_COMMAND:
             try:
-                self.result = read_reply(frame, seq)
-                if self.month and request_day:
-                    self.sequences.clear()
-                    self.remaining = [day for day in marked_days(self.month, self.result)
-                                      if day not in self.fresh_days]
+                result = read_reply(frame, seq)
+                if self.month:
+                    days = marked_days(self.month, result)
+                self.retry_at = None
+                self.sequences.clear()
+                self.result = result
+                if self.month and request_date:
+                    self.remaining = [day for day in days if day not in self.fresh_days]
                     self.loop.call_soon_threadsafe(self._start_budget)
-                    self._next_day(request_day)
+                    self._next_query(request_date)
                     return
             except (KeyError, TypeError, ValueError, BackendProtocolError):
+                if seq == 100 and (self.retry_at is not None or 101 in self.sequences):
+                    self.sequences.discard(seq)
+                    return
                 self.error = True
             self.finish()
 
@@ -238,6 +281,8 @@ class DirectCard(SdCard):
         self._pending = {}
         self._waiters = {}
         self._calendar = OrderedDict()
+        self._known_months = set()
+        self._tickets = OrderedDict()
 
     def _remember(self, key, result):
         self._calendar.pop(key, None)
@@ -288,6 +333,69 @@ class DirectCard(SdCard):
                 if not task.done() and not task.cancelling():
                     task.cancel()
 
+    def playback_ticket(self, clip):
+        # A URL always refers to the same selection, independent of completion order.
+        for token, selected in self._tickets.items():
+            if clip == selected:
+                return token
+        token = uuid4().hex
+        self._tickets[token] = clip
+        if len(self._tickets) > 128:
+            self._tickets.popitem(last=False)
+        return token
+
+    async def playback_file(self, token):
+        if (clip := self._tickets.get(token)) is None:
+            return None
+        return self.saved(await self.prepare(clip))
+
+    async def recorded_months(self, current):
+        await self._read(("scan", current), self._scan)
+        return sorted(self._known_months, reverse=True)
+
+    async def check_year(self, year):
+        anchor = date(year, 12, 1)
+        self._calendar.pop(("scan", anchor), None)
+        result = await self._read(("scan", anchor), self._scan)
+        return {
+            "months": sorted(d.isoformat()[:7] for d, days in result.items() if days),
+            "months_checked": len(result),
+            "unchecked_months": [m for m in range(1, 13) if date(year, m, 1) not in result],
+        }
+
+    async def _scan(self, anchor):
+        async with self._session():
+            op = Operation(month=anchor)
+            cursor = anchor
+            for _ in range(11):
+                cursor = (cursor - timedelta(days=1)).replace(day=1)
+                op.month_queue.insert(0, cursor)
+            self._fresh_days(op)
+            days = marked_days(anchor, await self.execute(op))
+            results = {anchor: days, **op.month_results}
+            for month, marked in results.items():
+                self._record_month(month, marked)
+            self._remember(("month", anchor), tuple(reversed(days)))
+            for day, clips in op.index.items():
+                self._remember(("day", day), clips)
+            return results
+
+    def _fresh_days(self, op):
+        op.fresh_days = {d for (kind, d), (expires, _) in self._calendar.items()
+                         if kind == "day" and expires > monotonic()}
+
+    def _record_month(self, month, days):
+        if days:
+            self._known_months.add(month)
+        else:
+            self._known_months.discard(month)
+        for key in list(self._calendar):
+            kind, d = key
+            if kind == "day" and d.replace(day=1) == month and d not in days:
+                del self._calendar[key]
+            elif kind == "month" and d == month and set(self._calendar[key][1]) != set(days):
+                del self._calendar[key]
+
     async def month(self, month):
         return await self._read(("month", month.replace(day=1)), super().month)
 
@@ -301,6 +409,8 @@ class DirectCard(SdCard):
             task.cancel()
         await asyncio.gather(*tasks, return_exceptions=True)
         self._calendar.clear()
+        self._tickets.clear()
+        self._known_months.clear()
         await super().close()
 
     async def execute(self, operation):
@@ -321,12 +431,9 @@ class DirectCard(SdCard):
             if field == "month":
                 month = date.fromisoformat(value + "-01")
                 op = Operation(month=month)
-                op.fresh_days = {d for (kind, d), (expires, _) in self._calendar.items()
-                                 if kind == "day" and expires > monotonic()}
+                self._fresh_days(op)
                 days = marked_days(month, await self.execute(op))
-                for day in op.fresh_days:
-                    if day.replace(day=1) == month and day not in days:
-                        self._calendar.pop(("day", day), None)
+                self._record_month(month, days)
                 for day, clips in op.index.items():
                     self._remember(("day", day), clips)
                 return {"days": [d.day for d in days]}

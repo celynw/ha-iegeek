@@ -6,6 +6,7 @@ import voluptuous as vol
 from homeassistant.components.http import StaticPathConfig
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import Platform
+from homeassistant.core import SupportsResponse
 from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers.event import async_track_time_interval
 from homeassistant.helpers.service import async_register_platform_entity_service
@@ -46,6 +47,11 @@ async def async_setup(hass, config):
         async_register_platform_entity_service(
             hass, DOMAIN, name, entity_domain="camera", func=f"async_{name}", schema=schema,
         )
+    async_register_platform_entity_service(
+        hass, DOMAIN, "check_sd_year", entity_domain="camera", func="async_check_sd_year",
+        schema={vol.Required("year"): vol.All(vol.Coerce(int), vol.Range(min=1, max=9999))},
+        supports_response=SupportsResponse.OPTIONAL,
+    )
     hass.http.register_view(SavedClipView(hass))
     hass.http.register_view(SdClipView(hass))
     return True

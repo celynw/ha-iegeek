@@ -4,6 +4,17 @@ We follow [Semantic Versioning](https://semver.org/). During initial development
 minor versions introduce features or breaking changes. Patch versions contain
 backward-compatible fixes. Breaking changes will include upgrade instructions.
 
+## 0.10.0
+
+The SD browser checks the latest 12 months and shows only months the
+camera reports as recorded. Use **Check SD year** for older footage.
+The calendar now starts with a nonzero request number to avoid a
+five-second retry observed on the ZS-GX3S.
+
+Selecting a clip returns its playback address immediately. The player
+requests the recording at that address, so a slow earlier selection
+cannot return a different clip at the new address.
+
 ## 0.9.0
 
 Open a month to fetch the recording lists for its marked days in the
