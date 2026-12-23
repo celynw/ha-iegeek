@@ -222,12 +222,15 @@ class IeGeekMediaSource(MediaSource):
             if _sd_card(self.hass, entry_id) is not card:
                 raise BrowseError("The camera's SD card is unavailable")
             children = [_directory(f"{root}/{day}", day) for day in days]
+            def navigation(target, label):
+                if "vendor_live" in entry.data:
+                    label = f"{label} · {target:%B %Y}"
+                return _directory(f"{root}/{target:%Y-%m}", label)
+
             if month > date.min:
-                previous = (month - timedelta(days=1)).isoformat()[:7]
-                children.append(_directory(f"{root}/{previous}", "Previous month"))
+                children.append(navigation(month - timedelta(days=1), "Previous month"))
             if month < months[0]:
-                following = (month + timedelta(days=31)).isoformat()[:7]
-                children.append(_directory(f"{root}/{following}", "Next month"))
+                children.append(navigation(month + timedelta(days=31), "Next month"))
             return _directory(f"{root}/{path}", month.strftime("SD card · %B %Y"), children)
 
         try:

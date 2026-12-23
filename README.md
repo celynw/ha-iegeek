@@ -48,7 +48,7 @@ the absolute path to a private JSON file outside the web and component
 directories with `serial_number`, `device_id`, `owner_user_id` and `host_key`.
 
 Owner lookup and controlled Core playback have been verified separately.
-End-to-end playback on a home router with HA OS remains unverified.
+Live and SD playback have also been reported working on home Wi-Fi.
 
 The bundled media engine includes patched CloudPlus code under its
 [MIT notice](custom_components/iegeek/runtime/CloudPlus-LICENSE).
@@ -82,7 +82,10 @@ share one camera stream. Close all viewers to conserve battery.
 ## SD recordings
 
 Close all live viewers and open **Media → ieGeek recordings → SD card**
-for your camera. Choose a month, day and recording. Times follow the
+for your camera. The first folder opens the current month. Previous
+and next links query adjacent months on demand, including months with
+no recordings. Browsing never creates folders on the card.
+Choose a month, day and recording. Times follow the
 camera clock. Each calendar or playback request can wake the camera.
 The integration leaves recording settings unchanged.
 

@@ -85,6 +85,15 @@ async def check_player(hass, hass_client, hass_ws_client, settings, before_play=
     await hass.async_block_till_done()
     assert entry.data == {"vendor_live": settings}
     from custom_components.iegeek.media_source import IeGeekMediaSource
+    from homeassistant.components.brands import _read_brand_file
+    from homeassistant.loader import async_get_custom_components
+    from pathlib import Path
+    integration = (await async_get_custom_components(hass))["iegeek"]
+    assert integration.has_branding
+    icon = await hass.async_add_executor_job(
+        _read_brand_file, Path(integration.file_path) / "brand", "logo.png"
+    )
+    assert icon.startswith(b"\x89PNG")
     from unittest.mock import AsyncMock, patch
     source = IeGeekMediaSource(hass)
     root = await source.async_browse_media(Mock(identifier=None))
@@ -98,6 +107,7 @@ async def check_player(hass, hass_client, hass_ws_client, settings, before_play=
         assert months.children
         days = await source.async_browse_media(Mock(identifier=folder + "/2026-12"))
         assert days.children[0].title == "2026-12-01"
+        assert days.children[1].title == "Previous month · November 2026"
         clips = await source.async_browse_media(Mock(identifier=folder + "/2026-12-01"))
         assert clips.children[0].title == "12:00:00 · 10s"
     entities = entity_registry.async_entries_for_config_entry(entity_registry.async_get(hass), entry.entry_id)
@@ -210,3 +220,41 @@ async def test_cancel_card_on_unload():
         assert hub.channel.locked()
         await card.close()
     assert pending.cancelled() and not hub.channel.locked()
+
+
+@pytest.mark.parametrize("reply, attempts, message", [
+    (None, 2, "No SD playback reply"),
+    (7, 1, "declined SD playback .code 7"),
+])
+async def test_sd_playback_reply(monkeypatch, reply, attempts, message):
+    from datetime import datetime
+    import struct
+    from custom_components.iegeek.backend import BackendProtocolError
+    from custom_components.iegeek.backend.sd import SdClip
+    from custom_components.iegeek.card import DirectCard, Operation
+    from custom_components.iegeek.relay import Relay
+
+    hub = Relay({}, None, None)
+    card = DirectCard(hub)
+    operations = []
+    monkeypatch.setattr(Operation, "tunnel", lambda self, device: None)
+
+    async def session(epoch, op):
+        assert not op.frames
+        operations.append(op)
+
+        async def stream(*args, **kwargs):
+            op.sequences.add(4)
+            op.video(b"sample", 0)
+            if reply is not None:
+                op.observe(struct.pack(">IIII44x", 0x56565099, 1, 4, 0x131b)
+                           + struct.pack("<I", reply))
+
+        await op.run(stream, None, None, None)
+
+    hub.session = session
+    with pytest.raises(BackendProtocolError, match=message):
+        await card.prepare(SdClip(datetime(2026, 1, 1), 10))
+    assert len(set(operations)) == attempts
+    assert not hub.channel.locked()
+    await card.close()

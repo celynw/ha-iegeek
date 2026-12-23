@@ -16,6 +16,10 @@ from .backend import card_wire as wire
 from .backend.sd import SdCard, MAX_CACHED_CLIPS
 
 
+class MissingPlaybackReply(BackendProtocolError):
+    """The session ended without a matching playback reply."""
+
+
 class Operation:
     def __init__(self, *, day=None, month=None, clip=None):
         self.day = day
@@ -136,8 +140,15 @@ class Operation:
             worker.cancel()
             finished.cancel()
             await asyncio.gather(worker, finished, return_exceptions=True)
-        if self.error or self.result is None:
-            raise BackendProtocolError("Camera did not confirm the SD request")
+        if self.clip:
+            if self.size > 48 * 1024 * 1024:
+                raise BackendProtocolError("SD clip exceeds the 48 MiB playback limit")
+            if self.result is None:
+                raise MissingPlaybackReply("No SD playback reply after reconnecting. Try again later.")
+            if self.error:
+                raise BackendProtocolError(f"Camera declined SD playback (code {self.result})")
+        elif self.error or self.result is None:
+            raise BackendProtocolError("Missing or invalid SD calendar reply")
 
 
 def remux(frames, output):
@@ -189,7 +200,14 @@ class DirectCard(SdCard):
             return cached.stem
         async with self._session():
             op = Operation(clip=clip)
-            await self.execute(op)
+            try:
+                await self.execute(op)
+            except MissingPlaybackReply:
+                # Recheck channel ownership and never mix frames across sessions.
+                op.frames.clear()
+                await asyncio.sleep(0.5)
+                op = Operation(clip=clip)
+                await self.execute(op)
             if len(op.frames) < 2 or op.frames[-1][0] < clip.seconds * 1000 - 750:
                 raise BackendUnavailable("Incomplete SD recording")
             if self._directory is None:

@@ -4,6 +4,12 @@ We follow [Semantic Versioning](https://semver.org/). During initial development
 minor versions introduce features or breaking changes. Patch versions contain
 backward-compatible fixes. Breaking changes will include upgrade instructions.
 
+## 0.8.1
+
+Show a local camera icon in Media and label month links with their
+destinations. SD playback retries once if a session ends without a
+matching reply. Camera rejections now show the response code.
+
 ## 0.8.0
 
 Browse and play camera SD recordings under **Media → ieGeek recordings**
