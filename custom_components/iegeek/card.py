@@ -2,6 +2,7 @@
 
 import asyncio
 from calendar import monthrange
+from collections import OrderedDict
 from datetime import date
 from fractions import Fraction
 import io
@@ -9,6 +10,7 @@ import json
 from pathlib import Path
 import struct
 from tempfile import TemporaryDirectory
+from time import monotonic
 from uuid import uuid4
 
 from .backend import BackendProtocolError, BackendUnavailable
@@ -169,6 +171,65 @@ class DirectCard(SdCard):
     def __init__(self, relay):
         super().__init__(())
         self.relay = relay
+        self._queue = asyncio.Lock()
+        self._pending = {}
+        self._waiters = {}
+        self._calendar = OrderedDict()
+
+    async def _read(self, key, load):
+        """Share pending reads and serialize distinct requests on one camera."""
+        if self._closed:
+            raise BackendUnavailable("The camera SD session is closed")
+        if key in self._calendar:
+            expires, result = self._calendar[key]
+            if monotonic() < expires:
+                return result
+            del self._calendar[key]
+
+        async def run():
+            async with self._queue:
+                result = await load(key[1])
+                if key[0] != "clip":
+                    self._calendar[key] = (monotonic() + 60, result)
+                    if len(self._calendar) > 32:
+                        self._calendar.popitem(last=False)
+                return result
+
+        def finished(task):
+            self._pending.pop(key, None)
+            if not task.cancelled():
+                task.exception()  # All waiting browsers may have disconnected.
+
+        if key not in self._pending:
+            if len(self._pending) >= 4:
+                raise BackendUnavailable("Several SD requests are queued. Try again shortly.")
+            task = self._pending[key] = asyncio.create_task(run())
+            task.add_done_callback(finished)
+        task = self._pending[key]
+        self._waiters[task] = self._waiters.get(task, 0) + 1
+        try:
+            return await asyncio.shield(task)
+        finally:
+            self._waiters[task] -= 1
+            if not self._waiters[task]:
+                del self._waiters[task]
+                if not task.done() and not task.cancelling():
+                    task.cancel()
+
+    async def month(self, month):
+        return await self._read(("month", month.replace(day=1)), super().month)
+
+    async def day(self, day):
+        return await self._read(("day", day), super().day)
+
+    async def close(self):
+        self._closed = True
+        tasks = tuple(self._pending.values())
+        for task in tasks:
+            task.cancel()
+        await asyncio.gather(*tasks, return_exceptions=True)
+        self._calendar.clear()
+        await super().close()
 
     async def execute(self, operation):
         if self.relay.channel.locked() or self.relay.feeds or self.relay.closed:
@@ -198,6 +259,9 @@ class DirectCard(SdCard):
     async def prepare(self, clip):
         if cached := self._clips.get(clip):
             return cached.stem
+        return await self._read(("clip", clip), self._prepare)
+
+    async def _prepare(self, clip):
         async with self._session():
             op = Operation(clip=clip)
             try:

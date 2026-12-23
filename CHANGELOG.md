@@ -4,6 +4,15 @@ We follow [Semantic Versioning](https://semver.org/). During initial development
 minor versions introduce features or breaking changes. Patch versions contain
 backward-compatible fixes. Breaking changes will include upgrade instructions.
 
+## 0.8.2
+
+Media uses a simple play symbol and a shorter **SD card** label for
+one camera. Month views show recorded days only. Use **Older dates**
+to check a different month.
+
+Repeated requests share a download. Browsing a recording's details
+no longer queries the camera. Calendar results are cached for one minute.
+
 ## 0.8.1
 
 Show a local camera icon in Media and label month links with their

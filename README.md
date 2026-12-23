@@ -82,10 +82,10 @@ share one camera stream. Close all viewers to conserve battery.
 ## SD recordings
 
 Close all live viewers and open **Media → ieGeek recordings → SD card**
-for your camera. The first folder opens the current month. Previous
-and next links query adjacent months on demand, including months with
-no recordings. Browsing never creates folders on the card.
-Choose a month, day and recording. Times follow the
+for your camera. Open the current month or choose **Older dates** to
+check another month. The date picker does not query the camera until
+you select a month. Only days with recordings appear within a month.
+Month and day results stay in memory for one minute. Times follow the
 camera clock. Each calendar or playback request can wake the camera.
 The integration leaves recording settings unchanged.
 

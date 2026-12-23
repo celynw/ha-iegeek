@@ -97,19 +97,25 @@ async def check_player(hass, hass_client, hass_ws_client, settings, before_play=
     from unittest.mock import AsyncMock, patch
     source = IeGeekMediaSource(hass)
     root = await source.async_browse_media(Mock(identifier=None))
-    assert any("SD card" in item.title for item in root.children)
+    assert [item.title for item in root.children] == ["SD card"]
     folder = f"{entry.entry_id}/sd"
     card = entry.runtime_data.sd_card
     with patch.object(card, "execute", AsyncMock(side_effect=[
         [1] + [0] * 30, ["120000-120010"],
     ])):
         months = await source.async_browse_media(Mock(identifier=folder))
-        assert months.children
+        assert months.children[-1].title == "Older dates"
+        older = await source.async_browse_media(Mock(identifier=folder + "/older"))
+        assert older.children
         days = await source.async_browse_media(Mock(identifier=folder + "/2026-12"))
         assert days.children[0].title == "2026-12-01"
-        assert days.children[1].title == "Previous month · November 2026"
+        assert len(days.children) == 1
         clips = await source.async_browse_media(Mock(identifier=folder + "/2026-12-01"))
         assert clips.children[0].title == "12:00:00 · 10s"
+        leaf = await source.async_browse_media(Mock(identifier=folder + "/2026-12-01T12:00:00/10"))
+        assert leaf.can_play and not leaf.can_expand
+        await source.async_browse_media(Mock(identifier=folder + "/2026-12"))
+        await source.async_browse_media(Mock(identifier=folder + "/2026-12-01"))
     entities = entity_registry.async_entries_for_config_entry(entity_registry.async_get(hass), entry.entry_id)
     diagnostics = {e.unique_id.split(":stream_")[-1]: e for e in entities if ":stream_" in e.unique_id}
     assert diagnostics["first_frame_seconds"].disabled_by == entity_registry.RegistryEntryDisabler.INTEGRATION
@@ -136,7 +142,10 @@ async def check_player(hass, hass_client, hass_ws_client, settings, before_play=
                     op.video(packet, i * 40)
             item = Mock(identifier=folder + "/2026-12-01T12:00:00/5")
             with patch.object(card, "execute", side_effect=playback) as execute:
-                resolved = await source.async_resolve_media(item)
+                resolved, duplicate = await asyncio.gather(
+                    source.async_resolve_media(item), source.async_resolve_media(item)
+                )
+                assert duplicate.url == resolved.url
                 assert (await source.async_resolve_media(item)).url == resolved.url
                 execute.assert_awaited_once()
             async with client.get(resolved.url) as response:
@@ -257,4 +266,61 @@ async def test_sd_playback_reply(monkeypatch, reply, attempts, message):
         await card.prepare(SdClip(datetime(2026, 1, 1), 10))
     assert len(set(operations)) == attempts
     assert not hub.channel.locked()
+    await card.close()
+
+
+async def test_shared_sd_reads(monkeypatch):
+    from datetime import date
+    from custom_components.iegeek import card
+    from custom_components.iegeek.relay import Relay
+
+    hub = Relay({}, None, None)
+    sd = card.DirectCard(hub)
+    day = date(2026, 1, 1)
+    calls = []
+    clock = [0]
+    monkeypatch.setattr(card, "monotonic", lambda: clock[0])
+
+    async def session(epoch, op):
+        calls.append(op)
+        await asyncio.sleep(0)
+        op.result = [1] + [0] * 30 if op.month else ["000000-000010"]
+
+    hub.session = session
+    first, second, clips = await asyncio.gather(sd.month(day), sd.month(day), sd.day(day))
+    assert first == second == (day,) and len(clips) == 1
+    assert len(calls) == 2
+    clock[0] = 59
+    assert await sd.month(day) == first and len(calls) == 2
+    clock[0] = 61
+    assert await sd.month(day) == first and len(calls) == 3
+    await sd.close()
+    assert not sd._pending and not sd._calendar
+
+
+async def test_one_browser_leaves_shared_read():
+    from datetime import date
+    from custom_components.iegeek.card import DirectCard
+    from custom_components.iegeek.relay import Relay
+
+    hub = Relay({}, None, None)
+    card = DirectCard(hub)
+    started, resume = asyncio.Event(), asyncio.Event()
+    day = date(2026, 1, 1)
+
+    async def session(epoch, op):
+        started.set()
+        await resume.wait()
+        op.result = [1] + [0] * 30
+
+    hub.session = session
+    async with asyncio.timeout(3):
+        first = asyncio.create_task(card.month(day))
+        second = asyncio.create_task(card.month(day))
+        await started.wait()
+        first.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await first
+        resume.set()
+        assert await second == (day,)
     await card.close()

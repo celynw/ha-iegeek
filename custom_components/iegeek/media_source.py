@@ -117,9 +117,11 @@ class IeGeekMediaSource(MediaSource):
             return await self._browse_event(entry_id, path.removeprefix("event/"))
         children = []
         sd_folders = []
-        for entry in self.hass.config_entries.async_loaded_entries(DOMAIN):
+        entries = self.hass.config_entries.async_loaded_entries(DOMAIN)
+        for entry in entries:
             if "vendor_live" in entry.data:
-                sd_folders.append(_directory(f"{entry.entry_id}/sd", f"{entry.title} · SD card"))
+                label = "SD card" if len(entries) == 1 else f"SD card · {entry.title}"
+                sd_folders.append(_directory(f"{entry.entry_id}/sd", label))
                 continue
             runtime = entry.runtime_data
             try:
@@ -208,10 +210,36 @@ class IeGeekMediaSource(MediaSource):
         root = f"{entry_id}/sd"
         entry = self.hass.config_entries.async_get_entry(entry_id)
         months = _sd_months(entry.runtime_data)
+        standalone = "vendor_live" in entry.data
         if not path:
-            return _directory(root, "SD card", [
+            choices = [
                 _directory(f"{root}/{month:%Y-%m}", month.strftime("%B %Y")) for month in months
-            ])
+            ]
+            if standalone:
+                choices.append(_directory(f"{root}/older", "Older dates"))
+            return _directory(root, "SD card", choices)
+
+        if standalone and re.fullmatch(r"older(?:/[0-9]{4})?", path):
+            # This is a date picker. Only selecting a month contacts the camera.
+            current = months[0]
+            year = int(path[6:]) if "/" in path else current.year
+            if not 1 <= year <= current.year:
+                raise BrowseError("Invalid year")
+            last = current.month - 1 if year == current.year else 12
+            choices = [
+                _directory(f"{root}/{year:04d}-{m:02d}", date(year, m, 1).strftime("%B %Y"))
+                for m in range(last, 0, -1)
+            ]
+            if year > 1:
+                choices.append(_directory(f"{root}/older/{year-1:04d}", str(year - 1)))
+            return _directory(f"{root}/{path}", "Choose a month", choices)
+
+        if "T" in path:
+            try:
+                clip = SdClip.from_identifier(path)
+            except ValueError as exc:
+                raise BrowseError("Invalid SD recording") from exc
+            return _video(f"{root}/{path}", f"{clip.start:%H:%M:%S} · {clip.seconds}s")
 
         if re.fullmatch(r"[0-9]{4}-[0-9]{2}", path):
             try:
@@ -222,15 +250,13 @@ class IeGeekMediaSource(MediaSource):
             if _sd_card(self.hass, entry_id) is not card:
                 raise BrowseError("The camera's SD card is unavailable")
             children = [_directory(f"{root}/{day}", day) for day in days]
-            def navigation(target, label):
-                if "vendor_live" in entry.data:
-                    label = f"{label} · {target:%B %Y}"
-                return _directory(f"{root}/{target:%Y-%m}", label)
-
-            if month > date.min:
-                children.append(navigation(month - timedelta(days=1), "Previous month"))
-            if month < months[0]:
-                children.append(navigation(month + timedelta(days=31), "Next month"))
+            if not standalone:
+                if month > date.min:
+                    previous = (month - timedelta(days=1)).isoformat()[:7]
+                    children.append(_directory(f"{root}/{previous}", "Previous month"))
+                if month < months[0]:
+                    following = (month + timedelta(days=31)).isoformat()[:7]
+                    children.append(_directory(f"{root}/{following}", "Next month"))
             return _directory(f"{root}/{path}", month.strftime("SD card · %B %Y"), children)
 
         try:
