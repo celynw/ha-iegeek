@@ -23,9 +23,8 @@ from .timeline import SDTimeline
 CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
 PLATFORMS = (Platform.BUTTON, Platform.CALENDAR, Platform.CAMERA, Platform.EVENT, Platform.IMAGE, Platform.SELECT, Platform.SENSOR, Platform.SWITCH)
 def standalone_platforms(entry):
-    platforms = [Platform.CAMERA, Platform.SENSOR]
+    platforms = [Platform.CAMERA, Platform.SENSOR, Platform.BUTTON]
     if entry.runtime_data.cloud:
-        platforms.append(Platform.BUTTON)
         if entry.runtime_data.cloud.push:
             platforms.append(Platform.EVENT)
         if entry.runtime_data.cloud.controls:

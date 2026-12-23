@@ -79,6 +79,30 @@ describe the current or most recent viewing session. First frame measures
 time at Home Assistant, excluding browser buffering. Multiple viewers
 share one camera stream. Close all viewers to conserve battery.
 
+## Snapshots and dashboard previews
+
+Use **ieGeek live** in a Picture Entity card with camera view set to
+**Auto**. A still preview reads the last available image without starting
+a camera session. Selecting **Live** or preloading a stream keeps the
+camera awake. Before the first image, the preview says “No snapshot yet”.
+
+Press **ieGeek Refresh snapshot** for a new still. From standby this
+opens a short live session using vendor signaling and LAN video. It
+closes after the first keyframe. During live view the button reuses a
+keyframe up to two seconds old or waits for the next one. If the SD
+card is busy, let the recording load first.
+
+For an automation, run **Press** on the refresh button, then
+**Take snapshot** on **ieGeek live** with a destination Home
+Assistant can write to. Keep the actions in sequence. The camera action
+alone saves the cached image, including the initial status graphic if
+no frame has arrived. The camera attribute `snapshot_received_at` is
+empty until a real frame arrives. Its timestamp comes from Home Assistant.
+
+The integration keeps one compressed keyframe and its JPEG in memory.
+Restarting or reloading clears both. Files explicitly saved by automations
+are separate. The optional vendor status connection is unnecessary.
+
 ## SD recordings
 
 Close all live viewers and open **Media → ieGeek recordings → SD card**

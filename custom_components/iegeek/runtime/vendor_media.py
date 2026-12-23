@@ -3,6 +3,7 @@
 import asyncio
 from concurrent.futures import Future
 from types import SimpleNamespace
+from time import monotonic
 
 from .vendor_lan import direct_session
 
@@ -75,6 +76,42 @@ async def _stream_direct(connection, lan, turn_factory, create_streamer, *, time
         await finish_worker()
 
 
+def _live_tunnel(streamer):
+    """Retry a silent initial start once on the media thread, before idle recovery."""
+    from ._cloudplus.kcp_tunnel import KcpTunnel
+    from ._cloudplus.p2p_streamer.protocol import (
+        VVP_CMD_START_LIVE, VVP_CMD_STOP, build_vvp_packet, format_licence_id,
+    )
+
+    class LiveTunnel(KcpTunnel):
+        retry_at = None
+
+        def send_iva_data(self, data):
+            if len(data) == 60 and data.startswith(b"VVP\x99"):
+                cmd = int.from_bytes(data[12:16], "big")
+                if cmd == VVP_CMD_START_LIVE and data[8:12] == bytes(4):
+                    self.retry_at = monotonic() + 0.75
+                elif cmd in (VVP_CMD_STOP, VVP_CMD_START_LIVE):
+                    self.retry_at = None
+            return super().send_iva_data(data)
+
+        def flush_acks(self):
+            super().flush_acks()
+            if self.retry_at is None:
+                return
+            if streamer._source_video_count or not streamer._running:
+                self.retry_at = None
+            elif monotonic() >= self.retry_at:
+                self.retry_at = None
+                super().send_iva_data(build_vvp_packet(
+                    VVP_CMD_START_LIVE, 100, streamer._host_key,
+                    stream_id=streamer._vvp_stream_id, stream_flag=streamer._vvp_stream_flag,
+                    licence_id=format_licence_id(str(streamer._sn_num)),
+                ))
+
+    return LiveTunnel
+
+
 async def stream_direct(connection, lan, device, *, on_video, on_audio=None, timeout=60, tunnel_factory=None):
     """Stream a paired camera with the patched cloudplus media dependency.
 
@@ -96,8 +133,7 @@ async def stream_direct(connection, lan, device, *, on_video, on_audio=None, tim
             )
             self._direct_signaling = signaling
             self._direct_transport = transport
-            if tunnel_factory is not None:
-                self._tunnel_factory = tunnel_factory
+            self._tunnel_factory = tunnel_factory or _live_tunnel(self)
 
         def _run_session_once(self, host_key, **_kwargs):
             transport = self._direct_transport

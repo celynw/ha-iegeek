@@ -33,8 +33,11 @@ async def test_installed(hass, hass_client, hass_ws_client, tmp_path, monkeypatc
         "-g", "25", "-bf", "0", "-f", "h264", "pipe:1",
     ])
 
+    sessions = []
+
     @asynccontextmanager
     async def connect(*args):
+        sessions.append(True)
         yield Mock(session=Mock(status="dormancy"))
 
     async def stream(connection, lan, device, *, on_video):
@@ -47,10 +50,10 @@ async def test_installed(hass, hass_client, hass_ws_client, tmp_path, monkeypatc
     monkeypatch.setattr(paired, "resolve", lambda: ("fixture.invalid", 1234))
     monkeypatch.setattr(direct, "load_runtime", lambda: (connect, Mock(), stream))
 
-    await check_player(hass, hass_client, hass_ws_client, settings, sample=frames)
+    await check_player(hass, hass_client, hass_ws_client, settings, sample=frames, sessions=sessions)
 
 
-async def check_player(hass, hass_client, hass_ws_client, settings, before_play=None, sample=None):
+async def check_player(hass, hass_client, hass_ws_client, settings, before_play=None, sample=None, sessions=None):
     manager = hass.config_entries
     flow = await manager.flow.async_init("iegeek", context={"source": config_entries.SOURCE_USER})
     if flow["type"] is FlowResultType.MENU:
@@ -131,6 +134,41 @@ async def check_player(hass, hass_client, hass_ws_client, settings, before_play=
         if sample:
             import av
             import io
+            from PIL import Image
+            from custom_components.iegeek import relay
+
+            refresh, = [e.entity_id for e in entities if e.unique_id.endswith(":refresh_snapshot")]
+            async def preview():
+                async with client.get(f"/api/camera_proxy/{camera_id}") as reply:
+                    assert reply.status == 200
+                    assert reply.content_type == "image/jpeg"
+                    return await reply.read()
+
+            async def press():
+                await hass.services.async_call("button", "press", {"entity_id": refresh}, blocking=True)
+
+            cold = await asyncio.gather(*(preview() for _ in range(5)))
+            assert not sessions and len(set(cold)) == 1
+            assert hass.states.get(camera_id).attributes["snapshot_received_at"] is None
+            async with entry.runtime_data.channel:
+                with pytest.raises(HomeAssistantError, match="SD card"):
+                    await press()
+            with patch.object(relay, "_jpeg", wraps=relay._jpeg) as decode:
+                await asyncio.gather(press(), press())
+                stills = await asyncio.gather(*(preview() for _ in range(10)))
+                assert len(sessions) == 1 and entry.runtime_data.task is None
+                assert hass.states.get(camera_id).attributes["snapshot_received_at"]
+                assert len(set(stills)) == 1 and stills[0] != cold[0]
+                assert decode.call_count == 1
+                assert Image.open(io.BytesIO(stills[0])).size == (320, 240)
+                output = str(Path(settings["profile_path"]).with_name("preview.jpg"))
+                hass.config.allowlist_external_dirs.add(str(Path(output).parent))
+                await hass.services.async_call("camera", "snapshot", {
+                    "entity_id": camera_id, "filename": output,
+                }, blocking=True)
+                assert await asyncio.to_thread(Path(output).read_bytes) == stills[0]
+                assert len(sessions) == 1
+
             from custom_components.iegeek.backend import BackendUnavailable
             from custom_components.iegeek.card import Operation
             async with entry.runtime_data.channel:
@@ -198,10 +236,15 @@ async def check_player(hass, hass_client, hass_ws_client, settings, before_play=
                 assert reply.status == 200
                 fragment = await reply.read()
             assert b"moof" in fragment and b"mdat" in fragment
+            if sample:
+                before = len(sessions)
+                await preview()
+                assert len(sessions) == before
     finally:
         assert await manager.async_unload(entry.entry_id)
     if sample:
         assert not await asyncio.to_thread(cached.exists)
+        assert card.relay.latest is None and card.relay.jpeg is None
 
 
 async def test_sd_responses():

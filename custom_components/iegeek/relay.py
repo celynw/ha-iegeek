@@ -2,6 +2,8 @@
 
 import asyncio
 from contextlib import asynccontextmanager
+from datetime import UTC, datetime
+import io
 import logging
 import re
 import time
@@ -11,6 +13,19 @@ from .paired import load_profile
 _RENEW_SECONDS = 109
 _LOGGER = logging.getLogger(__name__)
 _START = re.compile(b"\\x00\\x00\\x01(.)", re.DOTALL)
+
+
+def _jpeg(frame):
+    """Decode one self-contained H.264 keyframe off the event loop."""
+    import av
+
+    with av.open(io.BytesIO(frame), format="h264") as source:
+        image = next(source.decode(video=0), None)
+        if image is None:
+            raise ValueError("No decodable camera image")
+        out = io.BytesIO()
+        image.to_image().save(out, format="JPEG", quality=88)
+        return out.getvalue()
 
 
 class Feed:
@@ -53,6 +68,11 @@ class Relay:
         self.first_frame_seconds = None
         self.started = None
         self.listeners = set()
+        self.snapshot_lock = asyncio.Lock()
+        self.refresh_lock = asyncio.Lock()
+        self.latest = None
+        self.jpeg = None
+        self.jpeg_time = None
         self.renewal = None
 
     def update(self, state):
@@ -84,16 +104,55 @@ class Relay:
             self.task = None
         self.update("idle")
 
+    async def snapshot(self):
+        """Read the newest keyframe. Never subscribe or wake on a passive read."""
+        async with self.snapshot_lock:
+            if self.closed or self.latest is None:
+                return None
+            frame, captured, _ = self.latest
+            if self.jpeg_time != captured:
+                try:
+                    jpeg = await asyncio.to_thread(_jpeg, frame)
+                except Exception as exc:
+                    raise ValueError("Could not decode the camera snapshot") from exc
+                if self.closed:
+                    return None
+                self.jpeg = jpeg
+                self.jpeg_time = captured
+            return self.jpeg
+
+    async def refresh_snapshot(self):
+        """Coalesce simultaneous button presses and stop after one keyframe."""
+        requested = time.monotonic()
+        async with self.refresh_lock:
+            if self.closed:
+                raise ConnectionError("The camera is unloading")
+            if self.channel.locked() and not self.feeds:
+                raise ConnectionError("The SD card is busy. Retry after playback loads.")
+            if not self.latest or self.latest[1] < requested - (2 if self.state == "live" else 0):
+                async with asyncio.timeout(35), self.subscribe() as frames:
+                    if await frames.get() is None:
+                        raise ConnectionError("No new camera frame received")
+            if not await self.snapshot():
+                raise ConnectionError("No camera image available")
+            self.update(self.state)
+
     async def close(self):
         async with self.lock:
             self.closed = True
+            for feed in self.feeds:
+                feed.reset()
+                feed.queue.put_nowait(None)
             await self.stop()
+            self.latest = self.jpeg = self.jpeg_time = None
 
     def publish(self, epoch, frame, captured):
-        if epoch is not self.epoch:
+        if self.closed or epoch is None or epoch is not self.epoch:
             return
         types = {m[1][0] & 31 for m in _START.finditer(frame)}
         key = {5, 7, 8}.issubset(types)
+        if key:
+            self.latest = (frame, captured, datetime.now(UTC))
         if self.state != "live":
             if not key:
                 return

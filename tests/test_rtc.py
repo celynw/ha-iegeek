@@ -57,7 +57,11 @@ async def test_packet_forwarding_and_recovery(monkeypatch, renew):
             await viewer.offer(pc.localDescription.sdp)
             await pc.setRemoteDescription(RTCSessionDescription(messages[0].answer, "answer"))
             track = pc.getReceivers()[0].track
-            frames = [await track.recv() for _ in range(12)]
+            frames = [await track.recv()]
+            await hub.refresh_snapshot()
+            assert (await hub.snapshot()).startswith(b"\xff\xd8")
+            assert len(hub.feeds) == 1 and not hub.task.done()
+            frames.extend([await track.recv() for _ in range(11)])
             assert all(frame.width == 320 for frame in frames)
             assert all(a.pts < b.pts for a, b in zip(frames, frames[1:]))
             assert len(attempts) == 3
@@ -86,3 +90,48 @@ async def test_fresh_frames_only():
     assert feed.queue.empty()
     hub.publish(epoch, key, 11)
     assert feed.queue.get_nowait() == (key, 11 * 90000)
+
+
+@pytest.mark.parametrize("received, count", [(0, 2), (1, 1)])
+async def test_first_live_start_retry(monkeypatch, received, count):
+    from custom_components.iegeek.runtime import vendor_media
+    from custom_components.iegeek.runtime._cloudplus import kcp_tunnel
+    from custom_components.iegeek.runtime._cloudplus.p2p_streamer.protocol import (
+        build_vvp_packet, VVP_CMD_START_LIVE,
+    )
+
+    sent = []
+    clock = [1.0]
+    monkeypatch.setattr(vendor_media, "monotonic", lambda: clock[0])
+    monkeypatch.setattr(kcp_tunnel.KcpTunnel, "send_iva_data", lambda self, data: sent.append(data))
+    streamer = Mock(_running=True, _source_video_count=0, _host_key="test",
+                    _sn_num="123456789", _vvp_stream_flag=0, _vvp_stream_id=1)
+    tunnel = vendor_media._live_tunnel(streamer)(Mock())
+    tunnel.send_iva_data(build_vvp_packet(VVP_CMD_START_LIVE, 0, "test"))
+    tunnel.flush_acks()
+    assert len(sent) == 1
+    streamer._source_video_count = received
+    clock[0] += 1
+    for _ in range(3):
+        tunnel.flush_acks()
+    assert len(sent) == count
+
+
+async def test_cancel_snapshot_while_connecting():
+    hub = relay.Relay({}, None, None)
+    entered = asyncio.Event()
+
+    async def stalled(epoch):
+        entered.set()
+        await asyncio.Future()
+
+    hub.session = stalled
+    async with asyncio.timeout(3):
+        pending = asyncio.create_task(hub.refresh_snapshot())
+        await entered.wait()
+        pending.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await pending
+        assert not hub.feeds and hub.task is None and not hub.channel.locked()
+        assert await hub.snapshot() is None
+        await hub.close()

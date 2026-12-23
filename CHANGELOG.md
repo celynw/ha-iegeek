@@ -4,6 +4,15 @@ We follow [Semantic Versioning](https://semver.org/). During initial development
 minor versions introduce features or breaking changes. Patch versions contain
 backward-compatible fixes. Breaking changes will include upgrade instructions.
 
+## 0.11.0
+
+**ieGeek live** now shows a cached preview. Open live view or press
+**Refresh snapshot** to populate it. Dashboard stills and
+`camera.snapshot` never wake the camera. Before the first image they
+return a “No snapshot yet” graphic. Refresh before saving a new photo.
+
+An unanswered live start gets one earlier retry if no video has arrived.
+
 ## 0.10.0
 
 The SD browser checks the latest 12 months and shows only months the

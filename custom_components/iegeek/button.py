@@ -18,7 +18,10 @@ from .entity import IeGeekEntity
 
 async def async_setup_entry(hass, entry, async_add_entities):
     if "vendor_live" in entry.data:
-        async_add_entities([RefreshCloud(entry)])
+        buttons = [RefreshSnapshot(entry)]
+        if entry.runtime_data.cloud:
+            buttons.append(RefreshCloud(entry))
+        async_add_entities(buttons)
         return
     if command := entry.runtime_data.probe_command:
         if entry.runtime_data.data.status.startup_preferences is not None:
@@ -174,6 +177,23 @@ class TakeSnapshot(IeGeekEntity, ButtonEntity):
             ) from exc
         finally:
             coordinator.snapshot_task = None
+
+
+class RefreshSnapshot(ButtonEntity):
+    """Explicitly request one still, sharing the live camera channel."""
+
+    _attr_name = "ieGeek Refresh snapshot"
+    _attr_icon = "mdi:camera"
+
+    def __init__(self, entry):
+        self._relay = entry.runtime_data
+        self._attr_unique_id = f"{entry.unique_id}:refresh_snapshot"
+
+    async def async_press(self):
+        try:
+            await self._relay.refresh_snapshot()
+        except (ConnectionError, TimeoutError, ValueError) as exc:
+            raise HomeAssistantError(str(exc) or "No new camera frame received") from exc
 
 
 class RefreshCloud(ButtonEntity):
