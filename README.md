@@ -61,8 +61,10 @@ for changes and upgrade notes.
 The default Home Assistant viewer uses WebRTC. The integration forwards
 compressed H.264 packets and the viewing device decodes them. No FFmpeg
 process is started for this path. The camera still needs to wake and
-negotiate a session. A camera restart or session cutoff can freeze the
-picture briefly while the integration requests a fresh keyframe.
+negotiate a session. Live view renews the session after 109 seconds
+of video. In one ZS-GX3S comparison the picture froze for about six
+seconds during renewal and 19 seconds at the camera’s natural cutoff.
+Recovery time varies with the camera and network.
 
 Allow direct UDP between the viewer and Home Assistant. If your browser
 or network cannot play this camera’s high-profile H.264 over WebRTC,

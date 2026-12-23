@@ -4,6 +4,12 @@ We follow [Semantic Versioning](https://semver.org/). During initial development
 minor versions introduce features or breaking changes. Patch versions contain
 backward-compatible fixes. Breaking changes will include upgrade instructions.
 
+## 0.7.1
+
+Live view renews the camera session 109 seconds after the first decodable
+frame to reduce interruptions at the two-minute cutoff. The viewer stays
+open. Expect a pause while the camera starts the next stream.
+
 ## 0.7.0
 
 Optional vendor features are off by default. In **Configure**, enable

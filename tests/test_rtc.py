@@ -15,7 +15,10 @@ from custom_components.iegeek.rtc import Viewer
 pytestmark = [pytest.mark.asyncio, pytest.mark.usefixtures("socket_enabled")]
 
 
-async def test_packet_forwarding_and_recovery(monkeypatch):
+@pytest.mark.parametrize("renew", [False, True])
+async def test_packet_forwarding_and_recovery(monkeypatch, renew):
+    if renew:
+        monkeypatch.setattr(relay, "_RENEW_SECONDS", 0.4)
     import aioice.ice
 
     monkeypatch.setattr(aioice.ice, "get_host_addresses", lambda **kwargs: ["127.0.0.1"])
@@ -38,7 +41,7 @@ async def test_packet_forwarding_and_recovery(monkeypatch):
         for i in range(5):
             on_video(encoded, i * 40)
             await asyncio.sleep(0.04)
-        if len(attempts) > 2:
+        if renew or len(attempts) > 2:
             await asyncio.Future()
 
     hub = relay.Relay(dict(device=dict(deviceUUID="fixture"), profile={},
@@ -58,6 +61,7 @@ async def test_packet_forwarding_and_recovery(monkeypatch):
             assert all(frame.width == 320 for frame in frames)
             assert all(a.pts < b.pts for a, b in zip(frames, frames[1:]))
             assert len(attempts) == 3
+            assert hub.reconnects == 2
             forbidden.assert_not_called()
     finally:
         await viewer.close()

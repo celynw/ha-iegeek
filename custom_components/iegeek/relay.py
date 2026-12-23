@@ -8,6 +8,7 @@ import time
 
 from .paired import load_profile
 
+_RENEW_SECONDS = 109
 _LOGGER = logging.getLogger(__name__)
 _START = re.compile(b"\\x00\\x00\\x01(.)", re.DOTALL)
 
@@ -51,6 +52,7 @@ class Relay:
         self.first_frame_seconds = None
         self.started = None
         self.listeners = set()
+        self.renewal = None
 
     def update(self, state):
         self.state = state
@@ -96,11 +98,26 @@ class Relay:
                 return
             if self.started is not None:
                 self.first_frame_seconds = round(captured - self.started, 2)
+            if self.renewal is not None:
+                self.renewal.reschedule(asyncio.get_running_loop().time() + _RENEW_SECONDS)
             self.update("live")
         # Use a continuous RTP clock even if a camera session restarts at zero.
         self.last_pts = max(self.last_pts + 1, int(captured * 90000))
         for feed in self.feeds:
             feed.push(frame, self.last_pts, key)
+
+    async def live_session(self):
+        """Renew before the observed two-minute cutoff, excluding startup."""
+        deadline = asyncio.timeout(None)
+        try:
+            async with deadline:
+                self.renewal = deadline
+                await self.session(self.epoch)
+        except TimeoutError:
+            if not deadline.expired():
+                raise
+        finally:
+            self.renewal = None
 
     async def run(self):
         failures = 0
@@ -111,7 +128,7 @@ class Relay:
             self.update("connecting" if not self.reconnects else "reconnecting")
             self.epoch = object()
             try:
-                await self.session(self.epoch)
+                await self.live_session()
             except Exception as exc:
                 _LOGGER.warning("Camera session ended during %s (%s)", self.state, type(exc).__name__)
             finally:
