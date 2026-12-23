@@ -3,7 +3,7 @@
 Unofficial Home Assistant integration for the ieGeek ZS-GX3S battery camera.
 Development target: firmware `6.1.2.20250215`.
 
-**Experimental live video on existing Wi-Fi.** Start with a camera
+**Experimental live video and SD playback on existing Wi-Fi.** Start with a camera
 already paired to your ieGeek account. No separate camera service or
 extra hardware is required. Keep your camera paired. Do not reset it.
 
@@ -72,10 +72,37 @@ choose **Configure → Use HLS instead of WebRTC** on the integration.
 HLS and explicit HLS consumers use FFmpeg to repackage the video without
 re-encoding. HLS adds buffering and may retain segments after a disconnect.
 
+The **First video frame** diagnostic is disabled by default for new
+entities. Enable it in the entity settings to troubleshoot startup.
 The video connection, retry count and time to first video frame sensors
 describe the current or most recent viewing session. First frame measures
 time at Home Assistant, excluding browser buffering. Multiple viewers
 share one camera stream. Close all viewers to conserve battery.
+
+## SD recordings
+
+Close all live viewers and open **Media → ieGeek recordings → SD card**
+for your camera. Choose a month, day and recording. Times follow the
+camera clock. Each calendar or playback request can wake the camera.
+The integration leaves recording settings unchanged.
+
+Playback is video only. Home Assistant downloads the selected interval
+before playback, so longer recordings take longer to start. Intervals
+are split into clips of up to two minutes. Up to four prepared MP4s
+are cached in a temporary directory until eviction or integration unload.
+The integration rejects new card requests while live view is active.
+
+## What goes through ieGeek
+
+On existing Wi-Fi, starting or renewing live view and opening an SD
+session require vendor services. Session negotiation includes client,
+camera and session identifiers, local IP and port information and a
+media offer. The vendor can observe the public address and timing.
+Home Assistant requests a temporary TURN allocation but sends media
+traffic only to the configured camera IP. There is no cloud video fallback.
+The SD calendar and recording selection travel over the direct connection.
+This describes the integration. The camera may independently communicate
+with vendor services according to its own configuration.
 
 ## Optional vendor connection
 

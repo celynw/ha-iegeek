@@ -318,6 +318,7 @@ class StreamDiagnostic(SensorEntity):
     def __init__(self, entry, field, name, unit=None):
         self._relay = entry.runtime_data
         self._field = field
+        self._attr_entity_registry_enabled_default = field != "first_frame_seconds"
         self._attr_unique_id = f"{entry.unique_id}:stream_{field}"
         self._attr_name = f"ieGeek {name}"
         self._attr_native_unit_of_measurement = unit

@@ -47,10 +47,10 @@ async def test_installed(hass, hass_client, hass_ws_client, tmp_path, monkeypatc
     monkeypatch.setattr(paired, "resolve", lambda: ("fixture.invalid", 1234))
     monkeypatch.setattr(direct, "load_runtime", lambda: (connect, Mock(), stream))
 
-    await check_player(hass, hass_client, hass_ws_client, settings)
+    await check_player(hass, hass_client, hass_ws_client, settings, sample=frames)
 
 
-async def check_player(hass, hass_client, hass_ws_client, settings, before_play=None):
+async def check_player(hass, hass_client, hass_ws_client, settings, before_play=None, sample=None):
     manager = hass.config_entries
     flow = await manager.flow.async_init("iegeek", context={"source": config_entries.SOURCE_USER})
     if flow["type"] is FlowResultType.MENU:
@@ -84,11 +84,61 @@ async def check_player(hass, hass_client, hass_ws_client, settings, before_play=
     entry = result["result"]
     await hass.async_block_till_done()
     assert entry.data == {"vendor_live": settings}
+    from custom_components.iegeek.media_source import IeGeekMediaSource
+    from unittest.mock import AsyncMock, patch
+    source = IeGeekMediaSource(hass)
+    root = await source.async_browse_media(Mock(identifier=None))
+    assert any("SD card" in item.title for item in root.children)
+    folder = f"{entry.entry_id}/sd"
+    card = entry.runtime_data.sd_card
+    with patch.object(card, "execute", AsyncMock(side_effect=[
+        [1] + [0] * 30, ["120000-120010"],
+    ])):
+        months = await source.async_browse_media(Mock(identifier=folder))
+        assert months.children
+        days = await source.async_browse_media(Mock(identifier=folder + "/2026-12"))
+        assert days.children[0].title == "2026-12-01"
+        clips = await source.async_browse_media(Mock(identifier=folder + "/2026-12-01"))
+        assert clips.children[0].title == "12:00:00 · 10s"
     entities = entity_registry.async_entries_for_config_entry(entity_registry.async_get(hass), entry.entry_id)
+    diagnostics = {e.unique_id.split(":stream_")[-1]: e for e in entities if ":stream_" in e.unique_id}
+    assert diagnostics["first_frame_seconds"].disabled_by == entity_registry.RegistryEntryDisabler.INTEGRATION
+    assert diagnostics["state"].disabled_by is None
+    assert diagnostics["reconnects"].disabled_by is None
     camera_id, = [entity.entity_id for entity in entities if entity.entity_id.startswith("camera.")]
     try:
         websocket = await hass_ws_client()
         client = await hass_client()
+        if sample:
+            import av
+            import io
+            from custom_components.iegeek.backend import BackendUnavailable
+            from custom_components.iegeek.card import Operation
+            async with entry.runtime_data.channel:
+                with pytest.raises(BackendUnavailable, match="Close live view"):
+                    await card.execute(Operation())
+            def packets():
+                with av.open(io.BytesIO(sample), format="h264") as container:
+                    return [bytes(packet) for packet in container.demux(video=0) if packet.size]
+            data = await asyncio.to_thread(packets)
+            async def playback(op):
+                for i, packet in enumerate(data):
+                    op.video(packet, i * 40)
+            item = Mock(identifier=folder + "/2026-12-01T12:00:00/5")
+            with patch.object(card, "execute", side_effect=playback) as execute:
+                resolved = await source.async_resolve_media(item)
+                assert (await source.async_resolve_media(item)).url == resolved.url
+                execute.assert_awaited_once()
+            async with client.get(resolved.url) as response:
+                assert response.status == 200
+                assert "no-store" in response.headers["Cache-Control"]
+                video = await response.read()
+            def count():
+                with av.open(io.BytesIO(video)) as container:
+                    return sum(1 for _ in container.decode(video=0))
+            assert await asyncio.to_thread(count) == 125
+            cached = card.saved(resolved.url.rsplit("/", 1)[-1])
+            assert await asyncio.to_thread(cached.exists)
         if before_play:
             await before_play()
         await websocket.send_json_auto_id({
@@ -115,3 +165,48 @@ async def check_player(hass, hass_client, hass_ws_client, settings, before_play=
             assert b"moof" in fragment and b"mdat" in fragment
     finally:
         assert await manager.async_unload(entry.entry_id)
+    if sample:
+        assert not await asyncio.to_thread(cached.exists)
+
+
+async def test_sd_responses():
+    from datetime import date
+    from custom_components.iegeek.backend import card_wire as wire
+    from custom_components.iegeek.card import Operation
+
+    month = date(2026, 12, 1)
+    assert b"202612" in wire.build_sd_month_http_request(month, "example")
+    body = b'{"http_code":200,"http_result":"[1,0]"}'
+    header = wire.HEADER.pack(wire.VVP_MAGIC, 1, 7, wire.HTTP_RESPONSE_COMMAND, bytes(32), len(body))
+    op = Operation(month=month)
+    op.observe(header + body)
+    assert op.result is None
+    op.sequences.add(7)
+    op.observe(header + body)
+    assert op.result == [1, 0]
+    bad = Operation(month=month)
+    bad.sequences.add(7)
+    bad.observe(header + body[:-1])
+    assert bad.error and bad.result is None
+
+
+async def test_cancel_card_on_unload():
+    from datetime import date
+    from custom_components.iegeek.card import DirectCard
+    from custom_components.iegeek.relay import Relay
+
+    hub = Relay({}, None, None)
+    card = DirectCard(hub)
+    started = asyncio.Event()
+
+    async def session(epoch, operation):
+        started.set()
+        await asyncio.Future()
+
+    hub.session = session
+    pending = asyncio.create_task(card.month(date(2026, 12, 1)))
+    async with asyncio.timeout(3):
+        await started.wait()
+        assert hub.channel.locked()
+        await card.close()
+    assert pending.cancelled() and not hub.channel.locked()

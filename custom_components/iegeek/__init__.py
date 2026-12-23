@@ -53,6 +53,7 @@ async def async_setup(hass, config):
 
 async def async_setup_entry(hass, entry: IeGeekEntry):
     if "vendor_live" in entry.data:
+        from .card import DirectCard
         from .direct import load_runtime
         from .paired import resolve
         from .relay import Relay
@@ -62,6 +63,7 @@ async def async_setup_entry(hass, entry: IeGeekEntry):
         from .cloud import Cloud
 
         runtime = entry.runtime_data
+        runtime.sd_card = DirectCard(runtime)
         runtime.cloud = Cloud(hass, entry) if "vendor_session" in entry.data else None
         await hass.config_entries.async_forward_entry_setups(entry, standalone_platforms(entry))
         if runtime.cloud:
@@ -84,6 +86,7 @@ async def async_unload_entry(hass, entry: IeGeekEntry):
         runtime = entry.runtime_data
         if not await hass.config_entries.async_unload_platforms(entry, standalone_platforms(entry)):
             return False
+        await runtime.sd_card.close()
         if runtime.cloud:
             await runtime.cloud.close()
         return True

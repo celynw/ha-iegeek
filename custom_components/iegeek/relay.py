@@ -44,6 +44,7 @@ class Relay:
         self.feeds = set()
         self.task = None
         self.lock = asyncio.Lock()
+        self.channel = asyncio.Lock()
         self.closed = False
         self.epoch = None
         self.last_pts = -1
@@ -128,7 +129,8 @@ class Relay:
             self.update("connecting" if not self.reconnects else "reconnecting")
             self.epoch = object()
             try:
-                await self.live_session()
+                async with self.channel:
+                    await self.live_session()
             except Exception as exc:
                 _LOGGER.warning("Camera session ended during %s (%s)", self.state, type(exc).__name__)
             finally:
@@ -149,7 +151,7 @@ class Relay:
             self.update("reconnecting")
             await asyncio.sleep(0.25 if not failures else failures)
 
-    async def session(self, epoch):
+    async def session(self, epoch, operation=None):
         connect, transport, stream = self.runtime
         loop = asyncio.get_running_loop()
         config = await asyncio.to_thread(load_profile, self.settings)
@@ -167,6 +169,9 @@ class Relay:
                 def video(frame, timestamp):
                     loop.call_soon_threadsafe(self.publish, epoch, bytes(frame), time.monotonic())
 
-                await stream(connection, lan, device, on_video=video)
+                if operation is None:
+                    await stream(connection, lan, device, on_video=video)
+                else:
+                    await operation.run(stream, connection, lan, device)
             finally:
                 lan.close()

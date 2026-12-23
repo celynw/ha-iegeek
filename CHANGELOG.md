@@ -4,6 +4,16 @@ We follow [Semantic Versioning](https://semver.org/). During initial development
 minor versions introduce features or breaking changes. Patch versions contain
 backward-compatible fixes. Breaking changes will include upgrade instructions.
 
+## 0.8.0
+
+Browse and play camera SD recordings under **Media → ieGeek recordings**
+on existing Wi-Fi. Close live view first. Calendar and playback requests
+use vendor signaling and direct LAN data. No optional account connection
+is required. Playback is video only and takes time to prepare.
+
+The **First video frame** diagnostic is disabled by default for new
+entities. Existing entity preferences are preserved.
+
 ## 0.7.1
 
 Live view renews the camera session 109 seconds after the first decodable

@@ -1,0 +1,214 @@
+"""Exclusive, on-demand SD queries and video playback over the direct LAN path."""
+
+import asyncio
+from calendar import monthrange
+from datetime import date
+from fractions import Fraction
+import io
+import json
+from pathlib import Path
+import struct
+from tempfile import TemporaryDirectory
+from uuid import uuid4
+
+from .backend import BackendProtocolError, BackendUnavailable
+from .backend import card_wire as wire
+from .backend.sd import SdCard, MAX_CACHED_CLIPS
+
+
+class Operation:
+    def __init__(self, *, day=None, month=None, clip=None):
+        self.day = day
+        self.month = month
+        self.clip = clip
+        self.frames = []
+        self.sequences = set()
+        self.done = asyncio.Event()
+        self.loop = asyncio.get_running_loop()
+        self.size = 0
+        self.error = False
+        self.result = None
+
+    def finish(self):
+        self.loop.call_soon_threadsafe(self.done.set)
+
+    def video(self, frame, timestamp):
+        if not self.clip or timestamp is None or self.done.is_set():
+            return
+        if not self.frames:
+            self.first = int(timestamp)
+        elapsed = (int(timestamp) - self.first) & 0xffffffff
+        if elapsed >= self.clip.seconds * 1000:
+            self.finish()
+            return
+        self.size += len(frame)
+        if self.size > 48 * 1024 * 1024:
+            self.error = True
+            self.finish()
+        elif not self.frames or elapsed > self.frames[-1][0]:
+            self.frames.append((elapsed, bytes(frame)))
+
+    def tunnel(self, device):
+        from .runtime._cloudplus import kcp_tunnel as kcp
+        from .runtime._cloudplus.p2p_streamer.protocol import (
+            VVP_CMD_START_LIVE, VVP_CMD_STOP, build_vvp_packet, format_licence_id,
+        )
+        op = self
+        key = device["hostKey"]
+        licence = format_licence_id(device["snNum"])
+
+        class CardTunnel(kcp.KcpTunnel):
+            def send_iva_data(self, data):
+                if len(data) == 60 and data.startswith(b"VVP\x99"):
+                    seq, cmd = struct.unpack_from(">II", data, 8)
+                    if cmd in (VVP_CMD_START_LIVE, VVP_CMD_STOP):
+                        start = cmd == VVP_CMD_START_LIVE
+                        if start:
+                            op.sequences.add(seq)
+                        if op.clip:
+                            at = op.clip.start
+                            selection = struct.pack("<IH10B", 0, at.year, at.month, at.day,
+                                                    0, at.hour, at.minute, at.second, 1, 2, 0, 0)
+                            data = build_vvp_packet(
+                                0x131a, seq, key, param=24, licence_id=licence,
+                                stream_id=16 if start else 1,
+                            ) + (selection if start else bytes(16))
+                        elif start:
+                            body = (wire.build_sd_month_http_request(op.month, key) if op.month
+                                    else wire.build_sd_day_http_request(op.day, key))
+                            data = build_vvp_packet(wire.HTTP_REQUEST_COMMAND, seq, key,
+                                param=len(body), licence_id=licence)[:wire.HEADER_SIZE] + body
+                        else:
+                            return
+                return super().send_iva_data(data)
+
+            def inspect_response(self, payload):
+                iva = kcp.parse_iva_frame(payload)
+                frame = iva[3] if iva and iva[0] == kcp.IVA_TYPE_DATA else payload
+                op.observe(frame)
+
+            def process_input(self, raw):
+                item = super().process_input(raw)
+                if item and item[0] in ("data", "iva_data", "iva") and item[1]:
+                    self.inspect_response(item[1])
+                return item
+
+            def poll_data(self):
+                payload = super().poll_data()
+                if payload:
+                    self.inspect_response(payload)
+                return payload
+
+        return CardTunnel
+
+    def observe(self, frame):
+        if len(frame) < wire.HEADER_SIZE or not frame.startswith(b"VVP\x99"):
+            return
+        seq, cmd = struct.unpack_from(">II", frame, 8)
+        if seq not in self.sequences:
+            return
+        if self.clip:
+            if cmd == 0x131b and len(frame) == 64:
+                self.result = struct.unpack_from("<I", frame, 60)[0]
+                if self.result:
+                    self.error = True
+                    self.finish()
+        elif cmd == wire.HTTP_RESPONSE_COMMAND:
+            try:
+                reply = json.loads(wire.parse_response_frame(frame, seq))
+                if reply["http_code"] != 200:
+                    raise ValueError
+                result = reply["http_result"]
+                self.result = json.loads(result) if isinstance(result, str) else result
+            except (KeyError, TypeError, ValueError):
+                self.error = True
+            self.finish()
+
+    async def run(self, stream, connection, lan, device):
+        worker = asyncio.create_task(stream(connection, lan, device, on_video=self.video,
+                                            tunnel_factory=self.tunnel(device)))
+        finished = asyncio.create_task(self.done.wait())
+        try:
+            await asyncio.wait((worker, finished), return_when=asyncio.FIRST_COMPLETED)
+            if worker.done():
+                worker.result()
+        finally:
+            worker.cancel()
+            finished.cancel()
+            await asyncio.gather(worker, finished, return_exceptions=True)
+        if self.error or self.result is None:
+            raise BackendProtocolError("Camera did not confirm the SD request")
+
+
+def remux(frames, output):
+    """Copy encoded access units with the camera's playback timestamps."""
+    import av
+
+    with av.open(io.BytesIO(frames[0][1]), format="h264") as source, av.open(str(output), "w") as dest:
+        track = dest.add_stream_from_template(source.streams.video[0], opaque=True)
+        for stamp, data in frames:
+            packet = av.Packet(data)
+            packet.stream = track
+            packet.pts = packet.dts = stamp
+            packet.time_base = Fraction(1, 1000)
+            dest.mux(packet)
+
+
+class DirectCard(SdCard):
+    def __init__(self, relay):
+        super().__init__(())
+        self.relay = relay
+
+    async def execute(self, operation):
+        if self.relay.channel.locked() or self.relay.feeds or self.relay.closed:
+            raise BackendUnavailable("Close live view before accessing the camera SD card")
+        limit = 35 + (operation.clip.seconds if operation.clip else 0)
+        try:
+            async with self.relay.channel, asyncio.timeout(limit):
+                await self.relay.session(None, operation)
+        except (BackendProtocolError, BackendUnavailable):
+            raise
+        except Exception:
+            raise BackendUnavailable("Camera SD request failed") from None
+        return operation.result
+
+    async def _timeline(self, option, field, value, *flags):
+        async with self._session():
+            if field == "month":
+                month = date.fromisoformat(value + "-01")
+                bits = await self.execute(Operation(month=month))
+                count = monthrange(month.year, month.month)[1]
+                if (not isinstance(bits, list) or not count <= len(bits) <= 31
+                        or not all(type(b) is int and b in (0, 1) for b in bits)):
+                    raise BackendProtocolError("Invalid SD calendar")
+                return {"days": [i+1 for i, marked in enumerate(bits[:count]) if marked]}
+            return {"intervals": await self.execute(Operation(day=date.fromisoformat(value)))}
+
+    async def prepare(self, clip):
+        if cached := self._clips.get(clip):
+            return cached.stem
+        async with self._session():
+            op = Operation(clip=clip)
+            await self.execute(op)
+            if len(op.frames) < 2 or op.frames[-1][0] < clip.seconds * 1000 - 750:
+                raise BackendUnavailable("Incomplete SD recording")
+            if self._directory is None:
+                self._directory = await asyncio.to_thread(TemporaryDirectory, prefix="iegeek-sd-")
+            path = Path(self._directory.name) / f"{uuid4().hex}.mp4"
+            try:
+                worker = asyncio.create_task(asyncio.to_thread(remux, op.frames, path))
+                try:
+                    await asyncio.shield(worker)
+                except asyncio.CancelledError:
+                    # The thread still owns the output until the MP4 is closed.
+                    await asyncio.gather(worker, return_exceptions=True)
+                    await asyncio.to_thread(path.unlink, missing_ok=True)
+                    raise
+            except Exception:
+                await asyncio.to_thread(path.unlink, missing_ok=True)
+                raise BackendProtocolError("Cannot prepare SD recording") from None
+            self._clips[clip] = path
+            if len(self._clips) > MAX_CACHED_CLIPS:
+                _, old = self._clips.popitem(last=False)
+                await asyncio.to_thread(old.unlink, missing_ok=True)
+            return path.stem

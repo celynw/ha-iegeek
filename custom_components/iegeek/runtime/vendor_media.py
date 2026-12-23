@@ -75,7 +75,7 @@ async def _stream_direct(connection, lan, turn_factory, create_streamer, *, time
         await finish_worker()
 
 
-async def stream_direct(connection, lan, device, *, on_video, on_audio=None, timeout=60):
+async def stream_direct(connection, lan, device, *, on_video, on_audio=None, timeout=60, tunnel_factory=None):
     """Stream a paired camera with the patched cloudplus media dependency.
 
     The caller opens signaling and the LAN transport. Pass the camera's
@@ -96,6 +96,8 @@ async def stream_direct(connection, lan, device, *, on_video, on_audio=None, tim
             )
             self._direct_signaling = signaling
             self._direct_transport = transport
+            if tunnel_factory is not None:
+                self._tunnel_factory = tunnel_factory
 
         def _run_session_once(self, host_key, **_kwargs):
             transport = self._direct_transport

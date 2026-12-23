@@ -46,7 +46,7 @@ def _sd_video(entry_id, clip):
 
 def _sd_card(hass, entry_id):
     entry = hass.config_entries.async_get_entry(entry_id)
-    if entry in hass.config_entries.async_loaded_entries(DOMAIN) and "vendor_live" not in entry.data:
+    if entry in hass.config_entries.async_loaded_entries(DOMAIN):
         return entry.runtime_data.sd_card
     return None
 
@@ -54,6 +54,8 @@ def _sd_card(hass, entry_id):
 def _sd_months(runtime):
     local_time = now()
     current = local_time.date().replace(day=1)
+    if not hasattr(runtime, "data"):
+        return (current,)
     clock = runtime.data.status.camera_clock
     if clock is not None and clock.within_sd_matching_range:
         camera_date = utc_from_timestamp(local_time.timestamp() + clock.offset_seconds).date()
@@ -94,6 +96,10 @@ class IeGeekMediaSource(MediaSource):
 
     async def async_browse_media(self, item):
         entry_id, _, path = (item.identifier or "").partition("/")
+        entry = self.hass.config_entries.async_get_entry(entry_id)
+        if (entry and "vendor_live" in entry.data
+                and (path == "indexed" or path.partition("/")[0] == "pir")):
+            raise BrowseError("Local wake history is unavailable")
         if path == "pir" or path.startswith("pir/"):
             return await self._browse_pir(entry_id, path.partition("/")[2])
         if path == "indexed":
@@ -113,6 +119,7 @@ class IeGeekMediaSource(MediaSource):
         sd_folders = []
         for entry in self.hass.config_entries.async_loaded_entries(DOMAIN):
             if "vendor_live" in entry.data:
+                sd_folders.append(_directory(f"{entry.entry_id}/sd", f"{entry.title} · SD card"))
                 continue
             runtime = entry.runtime_data
             try:
@@ -227,7 +234,10 @@ class IeGeekMediaSource(MediaSource):
             if not re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}", path):
                 raise ValueError("Invalid SD recording day")
             day = date.fromisoformat(path)
-            clips = await entry.runtime_data.async_sd_day(day)
+            if "vendor_live" in entry.data:
+                clips = await card.day(day)
+            else:
+                clips = await entry.runtime_data.async_sd_day(day)
         except (ValueError, BackendUnavailable, BackendProtocolError) as exc:
             raise BrowseError(str(exc)) from exc
         if _sd_card(self.hass, entry_id) is not card:
