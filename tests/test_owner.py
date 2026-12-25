@@ -247,7 +247,64 @@ async def test_optional_vendor(hass, monkeypatch):
     await state.request("SD recording length", "20 seconds")
     client.set_device_config.assert_called_once_with("123456789", {"104":0, "105":3}, False)
     assert lookup(":vendor_105").state == "10"
+    # Setup and the setting readback suppress automatic refreshes for an hour.
+    assert client.get_device_config.call_count == 2
+    assert state.cancel_pending is None
+    relay = entry.runtime_data
+    state.next_read = 0
+    relay.update("connecting")
+    assert state.cancel_pending is None
+    relay.update("live")
+    pending = state.cancel_pending
+    assert pending is not None
+    state.motion("pir")
+    relay.update("live")
+    assert state.cancel_pending is pending
+    client.get_device_config.return_value = {"iot": {"154": "19", "156": 0}}
+    from datetime import timedelta
+    from homeassistant.util import dt as dt_util
+    from pytest_homeassistant_custom_component.common import async_fire_time_changed
+
+    async def fire():
+        async_fire_time_changed(hass, dt_util.utcnow() + timedelta(seconds=11))
+        await hass.async_block_till_done(wait_background_tasks=True)
+
+    await fire()
+    assert client.get_device_config.call_count == 3
+    assert lookup(":vendor_154").state == "19"
+    assert state.cancel_pending is None and relay.task is None
+    state.motion("pir")
+    assert state.cancel_pending is None
+    previous = state.observed
+    state.next_read = 0
+    state.motion("motion")
+    client.get_device_config.return_value = {"iot": {"154": "999"}}
+    await fire()
+    assert state.status == "refresh_failed" and state.observed == previous
+    assert lookup(":vendor_154").state == "19"
+    state.motion("pir")
+    assert state.cancel_pending is None
+    from homeassistant.exceptions import HomeAssistantError
+    for partial in ({"156": 2}, {"154": "bad", "156": 2}):
+        client.get_device_config.return_value = {"iot": partial}
+        with pytest.raises(HomeAssistantError):
+            await state.refresh()
+        assert lookup(":vendor_154").state == "19" and state.observed == previous
+    client.get_device_config.return_value = {"iot": {"154": 0}}
+    await state.refresh()
+    assert state.status == "ready" and lookup(":vendor_154").state == "0"
+    state.next_read = 0
+    state.motion("pir")
+    await state.refresh()
+    assert state.cancel_pending is None
+    state.next_read = 0
+    state.motion("pir")
+    assert state.cancel_pending is not None
     await options(vendor=False)
+    await fire()
+    assert client.get_device_config.call_count == 8
+    assert state.cancel_pending is None and state.video_changed not in relay.listeners
+    client.set_device_config.assert_called_once()
     assert "vendor_session" not in entry.data and state.closed
     assert entry.runtime_data.cloud is None
     assert await manager.async_unload(entry.entry_id)

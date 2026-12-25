@@ -5,11 +5,15 @@ from copy import deepcopy
 from datetime import UTC, datetime
 import logging
 
+from homeassistant.core import callback
 from homeassistant.exceptions import HomeAssistantError
+from homeassistant.helpers.event import async_call_later
 
 from .paired import load_profile
 
 _LOGGER = logging.getLogger(__name__)
+_ACTIVITY_INTERVAL = 3600
+_REPORT_DELAY = 10
 CODES = ("154", "156", "1007", "114", "140", "104", "105", "151", "106", "108", "173", "174", "224")
 # Only the deliberately supported controls may write vendor properties.
 REQUESTS = {
@@ -91,6 +95,39 @@ class Cloud:
         self.closed = False
         self.connected = False
         self.status = "starting"
+        self.next_read = 0.0
+        self.cancel_pending = None
+
+    @callback
+    def video_changed(self):
+        if self.entry.runtime_data.state == "live":
+            self.activity()
+
+    @callback
+    def activity(self):
+        """Allow time for a wake report to reach the vendor cache."""
+        if (self.closed or self.client is None or self.cancel_pending is not None
+                or self.lock.locked() or self.hass.loop.time() < self.next_read):
+            return
+        self.cancel_pending = async_call_later(self.hass, _REPORT_DELAY, self._due)
+
+    @callback
+    def _due(self, now):
+        self.cancel_pending = None
+        if not self.closed:
+            self.entry.async_create_background_task(
+                self.hass, self._refresh_after_activity(), "ieGeek status after activity"
+            )
+
+    async def _refresh_after_activity(self):
+        async with self.lock:
+            if self.closed or self.hass.loop.time() < self.next_read:
+                return
+            try:
+                await self.read()
+            except Exception:
+                self.status = "refresh_failed"
+                self.notify()
 
     def notify(self):
         for callback in tuple(self.listeners):
@@ -103,6 +140,7 @@ class Cloud:
     def motion(self, kind):
         if self.closed:
             return
+        self.activity()
         for callback in tuple(self.events):
             callback(kind)
         if self.entry.options.get("motion_alerts"):
@@ -134,6 +172,7 @@ class Cloud:
             if self.closed:
                 return
             try:
+                self.entry.runtime_data.listeners.add(self.video_changed)
                 self.client = await self.hass.async_add_executor_job(restore, self.saved)
                 await self.read()
             except Exception:
@@ -146,20 +185,35 @@ class Cloud:
                     _LOGGER.warning("Motion subscription unavailable. Check the owner session")
 
     async def read(self):
+        # Bound failed attempts too. A manual read or setting readback
+        # supersedes any pending activity refresh.
+        self.next_read = self.hass.loop.time() + _ACTIVITY_INTERVAL
+        if self.cancel_pending:
+            self.cancel_pending()
+            self.cancel_pending = None
         raw = await self.hass.async_add_executor_job(
             self.client.get_device_config, self.saved["serial"], list(CODES))
         values = raw.get("iot")
-        if not isinstance(values, dict) or not any(code in values for code in CODES):
+        if not isinstance(values, dict):
             raise ValueError
-        self.values = {k: int(v) for k, v in values.items()
-                       if k in CODES and type(v) in (str, int) and str(v).isdigit()
-                       and len(str(v)) <= 3}
+        parsed = {k: int(v) for k, v in values.items()
+                  if k in CODES and type(v) in (str, int) and str(v).isascii()
+                  and str(v).isdigit() and len(str(v)) <= 3}
+        if not parsed:
+            raise ValueError
+        # Never advance the timestamp or lose a known battery reading
+        # on a partial response. Some models never report a percentage.
+        if ("154" in values or "154" in self.values) and parsed.get("154", 101) > 100:
+            raise ValueError
+        self.values = parsed
         self.observed = datetime.now(UTC)
         self.status = "ready"
         self.notify()
 
     async def refresh(self):
         async with self.lock:
+            if self.closed:
+                return
             try:
                 await self.read()
             except Exception:
@@ -189,6 +243,10 @@ class Cloud:
 
     async def close(self):
         self.closed = True
+        self.entry.runtime_data.listeners.discard(self.video_changed)
+        if self.cancel_pending:
+            self.cancel_pending()
+            self.cancel_pending = None
         async with self.lock:
             if self.listener:
                 await self.hass.async_add_executor_job(self.listener.stop)

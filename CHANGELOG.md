@@ -4,6 +4,13 @@ We follow [Semantic Versioning](https://semver.org/). During initial development
 minor versions introduce features or breaking changes. Patch versions contain
 backward-compatible fixes. Breaking changes will include upgrade instructions.
 
+## 0.12.1
+
+With the optional vendor connection enabled, battery and other status
+readings now refresh after motion reports or video starts when the last
+attempt is at least an hour old. Automatic reads use the vendor cache.
+Quiet cameras are not polled. **Refresh vendor status** still works on demand.
+
 ## 0.12.0
 
 **Automatic live playback** lets Home Assistant use HLS over its existing

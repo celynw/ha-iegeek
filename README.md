@@ -157,9 +157,13 @@ an expired session, enter the login again. Turn the connection off to
 remove the session from the entry. This does not erase earlier backups.
 
 - Battery, charging, Wi-Fi strength and SD status come from the vendor's
-  last reported values. **Refresh vendor status** requests an update.
-  The timestamp is the retrieval time. A sleeping camera may have older
-  readings. There is no periodic status polling.
+  last reported values. Home Assistant reads them at setup and again
+  ten seconds after a motion report or the start of video if the last
+  attempt was at least an hour ago. Reports in a burst share one read.
+  This uses the vendor server and sends no camera wake command. During
+  quiet periods the values can stay unchanged. **Refresh vendor status**
+  bypasses the hour limit. **Last vendor refresh** shows retrieval time,
+  which can be later than the camera measurement.
 - **Receive vendor motion events** keeps an encrypted MQTT connection open
   for PIR and motion reports. Enable Home Assistant notifications or use
   the motion event entity in an automation. Use only one push listener
