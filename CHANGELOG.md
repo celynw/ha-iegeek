@@ -4,6 +4,13 @@ We follow [Semantic Versioning](https://semver.org/). During initial development
 minor versions introduce features or breaking changes. Patch versions contain
 backward-compatible fixes. Breaking changes will include upgrade instructions.
 
+## 0.12.4
+
+Reopening an SD recording while the previous request closes now waits for
+cleanup and starts a fresh read. Simultaneous viewers share that read.
+Vendor status now distinguishes a rejected owner session from a temporary
+refresh failure. Reconnect in Configure if you see `reconnect_required`.
+
 ## 0.12.3
 
 Motion notifications now retry when the vendor listener fails to start.

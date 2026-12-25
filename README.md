@@ -167,6 +167,9 @@ remove the session from the entry. This does not erase earlier backups.
   quiet periods the values can stay unchanged. **Refresh vendor status**
   bypasses the hour limit. **Last vendor refresh** shows retrieval time,
   which can be later than the camera measurement.
+  If **Vendor status** shows `reconnect_required`, the vendor rejected the
+  saved session. Reconnect the optional vendor account in **Configure**.
+  For `refresh_failed`, check connectivity and try **Refresh vendor status**.
 - **Receive vendor motion events** keeps an encrypted MQTT connection open
   for PIR and motion reports. Enable Home Assistant notifications or use
   the motion event entity in an automation. Use only one push listener

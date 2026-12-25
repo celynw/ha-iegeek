@@ -542,3 +542,53 @@ async def test_calendar_retry_once(monkeypatch):
     assert sent == [(op.month, 101)]
     op.observe(packet(101, 200))
     assert op.result[0] == 1 and not op.error
+
+
+async def test_reopen_sd_during_cancel(monkeypatch):
+    from datetime import datetime
+    from custom_components.iegeek import card
+    from custom_components.iegeek.backend import BackendUnavailable
+    from custom_components.iegeek.backend.sd import SdClip
+    from custom_components.iegeek.relay import Relay
+
+    hub = Relay({}, None, None)
+    sd = card.DirectCard(hub)
+    clip = SdClip(datetime(2026, 1, 1), 10)
+    started, cleanup, release = asyncio.Event(), asyncio.Event(), asyncio.Event()
+    calls = []
+
+    async def session(epoch, op):
+        calls.append(op)
+        if len(calls) == 1:
+            started.set()
+            try:
+                await asyncio.Future()
+            finally:
+                cleanup.set()
+                await release.wait()
+        op.frames.extend([(0, b"a"), (9900, b"b")])
+
+    hub.session = session
+    monkeypatch.setattr(card, "remux", lambda frames, path: path.write_bytes(b"test"))
+    try:
+        async with asyncio.timeout(3):
+            first = asyncio.create_task(sd.prepare(clip))
+            await started.wait()
+            first.cancel()
+            with pytest.raises(asyncio.CancelledError):
+                await first
+            await cleanup.wait()
+            retries = [asyncio.create_task(sd.prepare(clip)) for _ in range(2)]
+            await asyncio.sleep(0)
+            assert len(calls) == 1
+            release.set()
+            left, right = await asyncio.gather(*retries)
+            assert left == right and len(calls) == 2
+            async with hub.channel:
+                assert await sd.prepare(clip) == left
+                with pytest.raises(BackendUnavailable, match="Close live view"):
+                    await sd.prepare(SdClip(datetime(2026, 1, 2), 10))
+            assert len(calls) == 2 and not sd._pending and not sd._waiters
+    finally:
+        release.set()
+        await sd.close()

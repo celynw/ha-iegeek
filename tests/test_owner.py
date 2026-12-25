@@ -383,3 +383,36 @@ async def test_motion_start_recovery(hass, monkeypatch, route):
     assert state.listener is active and state.cancel_retry is None
     await state.close()
     active.stop.assert_called_once()
+
+
+async def test_status_rejection_and_recovery(hass):
+    from unittest.mock import Mock
+    from cloudedge.client import AuthenticationError
+    from homeassistant.exceptions import HomeAssistantError
+    from pytest_homeassistant_custom_component.common import MockConfigEntry
+    from custom_components.iegeek.cloud import Cloud
+
+    entry = MockConfigEntry(domain="iegeek", data={"vendor_session": {"serial": "fixture"}})
+    entry.runtime_data = Mock(listeners=set())
+    state = Cloud(hass, entry)
+    state.client = Mock()
+    rejected = AuthenticationError("private response", details={"error_code": "1023"})
+    state.client.get_device_config.side_effect = [
+        {"iot": {"154": 37}}, rejected, rejected,
+        AuthenticationError("platform credentials"), {"iot": {"154": 36}},
+    ]
+    await state.refresh()
+    previous = state.observed
+    state.next_read = 0
+    await state._refresh_after_activity()
+    assert state.status == "reconnect_required"
+    with pytest.raises(HomeAssistantError, match="rejected the saved session") as exc:
+        await state.refresh()
+    assert "private response" not in str(exc.value)
+    with pytest.raises(HomeAssistantError, match="Check connectivity"):
+        await state.refresh()
+    assert state.status == "refresh_failed"
+    assert state.observed == previous and state.values == {"154": 37}
+    await state.refresh()
+    assert state.status == "ready" and state.values == {"154": 36}
+    await state.close()

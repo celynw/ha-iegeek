@@ -121,15 +121,22 @@ class Cloud:
                 self.hass, self._refresh_after_activity(), "ieGeek status after activity"
             )
 
+    def read_failed(self, error):
+        from cloudedge.client import AuthenticationError, SESSION_INVALID_RESULT_CODES
+
+        rejected = (isinstance(error, AuthenticationError)
+                    and str(error.details.get("error_code")) in SESSION_INVALID_RESULT_CODES)
+        self.status = "reconnect_required" if rejected else "refresh_failed"
+        self.notify()
+
     async def _refresh_after_activity(self):
         async with self.lock:
             if self.closed or self.hass.loop.time() < self.next_read:
                 return
             try:
                 await self.read()
-            except Exception:
-                self.status = "refresh_failed"
-                self.notify()
+            except Exception as error:
+                self.read_failed(error)
 
     def notify(self):
         for callback in tuple(self.listeners):
@@ -215,9 +222,8 @@ class Cloud:
                 self.entry.runtime_data.listeners.add(self.video_changed)
                 self.client = await self.hass.async_add_executor_job(restore, self.saved)
                 await self.read()
-            except Exception:
-                self.status = "refresh_failed"
-                self.notify()
+            except Exception as error:
+                self.read_failed(error)
             await self.ensure_listener()
 
     async def read(self):
@@ -252,9 +258,12 @@ class Cloud:
                 return
             try:
                 await self.read()
-            except Exception:
-                self.status = "refresh_failed"
-                self.notify()
+            except Exception as error:
+                self.read_failed(error)
+                if self.status == "reconnect_required":
+                    raise HomeAssistantError(
+                        "The vendor rejected the saved session. Reconnect in Configure."
+                    ) from None
                 raise HomeAssistantError("Cannot read ieGeek status. Check connectivity and retry. "
                                          "If this continues, reconnect in Configure.") from None
             await self.ensure_listener()
@@ -275,9 +284,8 @@ class Cloud:
                 raise HomeAssistantError("The vendor did not confirm the request. Refresh status before retrying.")
             try:
                 await self.read()
-            except Exception:
-                self.status = "refresh_failed"
-                self.notify()
+            except Exception as error:
+                self.read_failed(error)
 
     async def close(self):
         self.closed = True

@@ -295,6 +295,10 @@ class DirectCard(SdCard):
 
     async def _read(self, key, load):
         """Share pending reads and serialize distinct requests on one camera."""
+        # The last viewer may have left while the session or MP4 is closing.
+        # Wait for its done callback without inheriting or forwarding cancellation.
+        while (previous := self._pending.get(key)) is not None and previous.cancelling():
+            await asyncio.wait({previous})
         if self._closed:
             raise BackendUnavailable("The camera SD session is closed")
         if key in self._calendar:
@@ -406,7 +410,8 @@ class DirectCard(SdCard):
         self._closed = True
         tasks = tuple(self._pending.values())
         for task in tasks:
-            task.cancel()
+            if not task.cancelling():
+                task.cancel()
         await asyncio.gather(*tasks, return_exceptions=True)
         self._calendar.clear()
         self._tickets.clear()
