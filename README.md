@@ -138,7 +138,12 @@ are split into clips of up to two minutes. Up to four prepared MP4s
 are cached in a temporary directory until eviction or integration unload.
 Opening a fifth clip evicts the least recently used one. Replaying or
 seeking in a cached clip does not start another camera session.
-The integration rejects new card requests while live view is active.
+Live view and new SD downloads share one camera connection. While live
+view is active, Home Assistant can replay cached recordings. For a new
+recording, close live view on all devices and wait for **Video connection**
+to show **idle**. HLS can take about 30 seconds to release the stream.
+If a player already has a URL, it may show a generic media error.
+Select the recording again from Media once the connection is idle.
 
 ## What goes through ieGeek
 

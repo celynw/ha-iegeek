@@ -4,6 +4,12 @@ We follow [Semantic Versioning](https://semver.org/). During initial development
 minor versions introduce features or breaking changes. Patch versions contain
 backward-compatible fixes. Breaking changes will include upgrade instructions.
 
+## 0.13.2
+
+Selecting an uncached SD recording during live view now tells the Home
+Assistant media browser why it cannot play and when to retry. Cached
+recordings and downloads already in progress remain available.
+
 ## 0.13.1
 
 Replaying or seeking in an SD recording keeps it among the four most

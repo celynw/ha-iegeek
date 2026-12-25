@@ -227,6 +227,35 @@ async def check_player(hass, hass_client, hass_ws_client, settings, before_play=
             assert await asyncio.to_thread(count) == 125
             cached = await card.playback_file(later.url.rsplit("/", 1)[-1])
             assert await asyncio.to_thread(cached.exists)
+
+            async def resolve_sd(selection):
+                await websocket.send_json_auto_id({
+                    "type": "media_source/resolve_media",
+                    "media_content_id": "media-source://iegeek/" + selection.identifier,
+                })
+                return await websocket.receive_json()
+
+            # A ticket issued before live view started must still be checked at GET.
+            busy = Mock(identifier=folder + "/2026-12-01T12:05:00/5")
+            prior = await source.async_resolve_media(busy)
+            feed = object()
+            entry.runtime_data.feeds.add(feed)
+            try:
+                async with client.get(prior.url) as conflict:
+                    assert conflict.status == 503
+                    assert "Close live view" in await conflict.text()
+                denied = await resolve_sd(busy)
+                assert not denied["success"]
+                assert denied["error"]["code"] == "resolve_media_failed"
+                assert "Close live view" in denied["error"]["message"]
+                allowed = await resolve_sd(other)
+                assert allowed["success"] and allowed["result"]["mime_type"] == "video/mp4"
+                async with client.get(later.url, headers={"Range": "bytes=0-31"}) as replay:
+                    assert replay.status == 206 and await replay.read() == video[:32]
+                assert not card._pending
+            finally:
+                entry.runtime_data.feeds.discard(feed)
+            assert (await resolve_sd(busy))["success"]
         if sample:
             from homeassistant.components.camera.helper import get_camera_from_entity_id
             from aiortc import RTCConfiguration, RTCPeerConnection
@@ -589,10 +618,19 @@ async def test_reopen_sd_during_cancel(monkeypatch):
         async with asyncio.timeout(3):
             first = asyncio.create_task(sd.prepare(clip))
             await started.wait()
-            first.cancel()
-            with pytest.raises(asyncio.CancelledError):
-                await first
-            await cleanup.wait()
+            feed = object()
+            hub.feeds.add(feed)
+            try:
+                # A waiting live viewer must not block joining the current transfer.
+                assert sd.playback_ticket(clip)
+                first.cancel()
+                with pytest.raises(asyncio.CancelledError):
+                    await first
+                await cleanup.wait()
+                with pytest.raises(BackendUnavailable, match="Close live view"):
+                    sd.playback_ticket(clip)
+            finally:
+                hub.feeds.discard(feed)
             retries = [asyncio.create_task(sd.prepare(clip)) for _ in range(2)]
             await asyncio.sleep(0)
             assert len(calls) == 1

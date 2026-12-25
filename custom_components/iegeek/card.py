@@ -351,6 +351,15 @@ class DirectCard(SdCard):
                     task.cancel()
 
     def playback_ticket(self, clip):
+        # Core can display a resolution error before handing a URL to the player.
+        # A live viewer may be waiting behind an SD transfer already in progress.
+        active = self._pending.get(("clip", clip))
+        sharing = active is not None and active is self._request and not active.cancelling()
+        if self.relay.feeds and clip not in self._clips and not sharing:
+            raise BackendUnavailable(
+                "Close live view on all devices and wait for Video connection to show idle "
+                "before opening this recording. Cached recordings can still play."
+            )
         # A URL always refers to the same selection, independent of completion order.
         for token, selected in self._tickets.items():
             if clip == selected:
