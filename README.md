@@ -136,6 +136,8 @@ When the player requests it, Home Assistant downloads the selected interval
 before playback, so longer recordings take longer to start. Intervals
 are split into clips of up to two minutes. Up to four prepared MP4s
 are cached in a temporary directory until eviction or integration unload.
+Opening a fifth clip evicts the least recently used one. Replaying or
+seeking in a cached clip does not start another camera session.
 The integration rejects new card requests while live view is active.
 
 ## What goes through ieGeek

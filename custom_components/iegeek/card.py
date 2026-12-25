@@ -289,9 +289,25 @@ class DirectCard(SdCard):
         kind, day = key
         # Keep current-day results short-lived so new events appear promptly.
         ttl = 1800 if kind == "day" and day < date.today() else 60
-        self._calendar[key] = (monotonic() + ttl, result)
+        now = monotonic()
+        self._calendar[key] = (now + ttl, result)
         if len(self._calendar) > 64:
-            self._calendar.popitem(last=False)
+            for old, (expires, _) in list(self._calendar.items()):
+                if expires <= now:
+                    del self._calendar[old]
+            if len(self._calendar) > 64:
+                self._calendar.popitem(last=False)
+
+    def _cached(self, key):
+        """Keep recently viewed dates without extending their expiry."""
+        if key not in self._calendar:
+            return None
+        expires, result = self._calendar[key]
+        if expires <= monotonic():
+            del self._calendar[key]
+            return None
+        self._calendar.move_to_end(key)
+        return result
 
     async def _read(self, key, load):
         """Share pending reads and serialize distinct requests on one camera."""
@@ -301,16 +317,13 @@ class DirectCard(SdCard):
             await asyncio.wait({previous})
         if self._closed:
             raise BackendUnavailable("The camera SD session is closed")
-        if key in self._calendar:
-            expires, result = self._calendar[key]
-            if monotonic() < expires:
-                return result
-            del self._calendar[key]
+        if (cached := self._cached(key)) is not None:
+            return cached
 
         async def run():
             async with self._queue:
-                if key in self._calendar and self._calendar[key][0] > monotonic():
-                    return self._calendar[key][1]
+                if (cached := self._cached(key)) is not None:
+                    return cached
                 result = await load(key[1])
                 if key[0] != "clip":
                     self._remember(key, result)
@@ -341,6 +354,7 @@ class DirectCard(SdCard):
         # A URL always refers to the same selection, independent of completion order.
         for token, selected in self._tickets.items():
             if clip == selected:
+                self._tickets.move_to_end(token)
                 return token
         token = uuid4().hex
         self._tickets[token] = clip
@@ -351,6 +365,7 @@ class DirectCard(SdCard):
     async def playback_file(self, token):
         if (clip := self._tickets.get(token)) is None:
             return None
+        self._tickets.move_to_end(token)
         return self.saved(await self.prepare(clip))
 
     async def recorded_months(self, current):
@@ -379,7 +394,11 @@ class DirectCard(SdCard):
             results = {anchor: days, **op.month_results}
             for month, marked in results.items():
                 self._record_month(month, marked)
-            self._remember(("month", anchor), tuple(reversed(days)))
+                # Keep normal month prefetch when any day's index is missing.
+                # A scan already confirmed the calendar for fully indexed months.
+                if month == anchor or (marked and all(
+                        self._cached(("day", day)) is not None for day in marked)):
+                    self._remember(("month", month), tuple(reversed(marked)))
             for day, clips in op.index.items():
                 self._remember(("day", day), clips)
             return results
@@ -446,6 +465,7 @@ class DirectCard(SdCard):
 
     async def prepare(self, clip):
         if cached := self._clips.get(clip):
+            self._clips.move_to_end(clip)
             return cached.stem
         return await self._read(("clip", clip), self._prepare)
 

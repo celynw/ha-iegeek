@@ -4,6 +4,13 @@ We follow [Semantic Versioning](https://semver.org/). During initial development
 minor versions introduce features or breaking changes. Patch versions contain
 backward-compatible fixes. Breaking changes will include upgrade instructions.
 
+## 0.13.1
+
+Replaying or seeking in an SD recording keeps it among the four most
+recently used clips. Browsing older months now reuses a fresh scan when
+all recorded days are already indexed. This can avoid extra camera
+sessions without increasing the cache size or extending expiry times.
+
 ## 0.13.0
 
 Download diagnostics from the integration entry to check video, SD activity

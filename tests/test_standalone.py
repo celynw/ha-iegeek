@@ -206,11 +206,26 @@ async def check_player(hass, hass_client, hass_ws_client, settings, before_play=
                     assert response.status == 200
                     await response.read()
                 assert execute.await_args.args[0].clip.start.minute == 0
+                # Fill the four slots, seek in the first clip, then open a fifth.
+                for minute in (2, 3, 4):
+                    if minute == 4:
+                        async with client.get(later.url, headers={"Range": "bytes=32-63"}) as seek:
+                            assert seek.status == 206
+                            assert await seek.read() == video[32:64]
+                    selection = Mock(identifier=folder + f"/2026-12-01T12:0{minute}:00/5")
+                    url = (await source.async_resolve_media(selection)).url
+                    async with client.get(url) as response:
+                        assert response.status == 200
+                        await response.read()
+                async with client.get(later.url, headers={"Range": "bytes=-32"}) as seek:
+                    assert seek.status == 206
+                    assert await seek.read() == video[-32:]
+                assert execute.await_count == 5
             def count():
                 with av.open(io.BytesIO(video)) as container:
                     return sum(1 for _ in container.decode(video=0))
             assert await asyncio.to_thread(count) == 125
-            cached = await card.playback_file(resolved.url.rsplit("/", 1)[-1])
+            cached = await card.playback_file(later.url.rsplit("/", 1)[-1])
             assert await asyncio.to_thread(cached.exists)
         if sample:
             from homeassistant.components.camera.helper import get_camera_from_entity_id
@@ -592,3 +607,114 @@ async def test_reopen_sd_during_cancel(monkeypatch):
     finally:
         release.set()
         await sd.close()
+
+
+async def test_sd_replay_keeps_recent_clips_and_tickets(monkeypatch):
+    from datetime import datetime, timedelta
+    from custom_components.iegeek import card
+    from custom_components.iegeek.backend.sd import SdClip
+    from custom_components.iegeek.relay import Relay
+
+    hub = Relay({}, None, None)
+    sd = card.DirectCard(hub)
+    reads = []
+
+    async def session(epoch, op):
+        reads.append(op.clip)
+        op.frames.extend([(0, b"a"), (9900, b"b")])
+
+    hub.session = session
+    monkeypatch.setattr(card, "remux", lambda frames, path: path.write_bytes(b"test"))
+    clips = [SdClip(datetime(2026, 1, 1) + timedelta(minutes=i), 10) for i in range(131)]
+    tokens = [sd.playback_ticket(clip) for clip in clips[:5]]
+    try:
+        paths = [await sd.playback_file(token) for token in tokens[:4]]
+        assert await sd.playback_file(tokens[0]) == paths[0]
+        await sd.playback_file(tokens[4])
+        assert len(sd._clips) == 4
+        assert await sd.playback_file(tokens[0]) == paths[0]
+        assert reads == clips[:5]
+        assert not await asyncio.to_thread(paths[1].exists)
+        async with hub.channel:
+            assert await sd.playback_file(tokens[0]) == paths[0]
+            for clip in clips[5:128]:
+                sd.playback_ticket(clip)
+            assert sd.playback_ticket(clips[2]) == tokens[2]
+            sd.playback_ticket(clips[128])
+            sd.playback_ticket(clips[129])
+            assert len(sd._tickets) == 128
+            assert tokens[2] in sd._tickets
+            assert await sd.playback_file(tokens[1]) is None
+            assert await sd.playback_file(tokens[0]) == paths[0]
+        assert reads == clips[:5]
+    finally:
+        await sd.close()
+    assert not sd._clips and not sd._tickets
+
+
+async def test_scan_reuses_fully_indexed_month(monkeypatch):
+    from datetime import date
+    from custom_components.iegeek import card
+    from custom_components.iegeek.relay import Relay
+
+    hub = Relay({}, None, None)
+    sd = card.DirectCard(hub)
+    now = [0]
+    monkeypatch.setattr(card, "monotonic", lambda: now[0])
+    anchor = date(2026, 1, 1)
+    older = date(2025, 12, 1)
+    days = [older, older.replace(day=5)]
+    calls = []
+
+    async def session(epoch, op):
+        calls.append(op.month)
+        if op.month == anchor:
+            op.month_results[older] = days
+            op.result = [0] * 31
+        else:
+            op.result = [1, 0, 0, 0, 1] + [0] * 26
+            for day in days:
+                if day not in op.fresh_days:
+                    op.index[day] = ()
+
+    hub.session = session
+    try:
+        assert await sd.recorded_months(anchor) == [older]
+        assert await sd.month(older) == tuple(reversed(days))
+        assert calls == [anchor, older]
+        now[0] = 61
+        assert await sd.recorded_months(anchor) == [older]
+        async with hub.channel:
+            assert await sd.month(older) == tuple(reversed(days))
+            assert await sd.day(days[1]) == ()
+        assert calls == [anchor, older, anchor]
+        now[0] = 1801
+        assert await sd.recorded_months(anchor) == [older]
+        assert await sd.month(older) == tuple(reversed(days))
+        assert calls == [anchor, older, anchor, anchor, older]
+    finally:
+        await sd.close()
+
+
+async def test_sd_calendar_eviction_keeps_fresh_dates(monkeypatch):
+    from datetime import date, timedelta
+    from custom_components.iegeek import card
+    from custom_components.iegeek.relay import Relay
+
+    sd = card.DirectCard(Relay({}, None, None))
+    now = [0]
+    monkeypatch.setattr(card, "monotonic", lambda: now[0])
+    days = [date(2020, 1, 1) + timedelta(days=i) for i in range(65)]
+    for day in days[:63]:
+        sd._remember(("day", day), ())
+    sd._remember(("month", days[0]), ())
+    now[0] = 61
+    sd._remember(("day", days[63]), ())
+    assert len(sd._calendar) == 64 and ("month", days[0]) not in sd._calendar
+    assert await sd.day(days[0]) == ()
+    sd._remember(("day", days[64]), ())
+    assert ("day", days[1]) not in sd._calendar
+    assert await sd.day(days[0]) == ()
+    now[0] = 1800
+    assert sd._cached(("day", days[0])) is None
+    await sd.close()
