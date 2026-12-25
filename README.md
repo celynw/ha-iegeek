@@ -155,7 +155,9 @@ with vendor services according to its own configuration.
 Open **Configure** on an existing camera and turn on **Connect to ieGeek
 for camera status**. Enter your UK owner login. This can sign the phone
 app out. Home Assistant saves the email, vendor session and device token
-in its configuration and backups. The password is discarded. To renew
+in its configuration and backups. Successful status reads save renewed
+platform credentials and the selected camera’s updated token. The password
+is discarded. Leave both login fields blank to keep your session. To renew
 an expired session, enter the login again. Turn the connection off to
 remove the session from the entry. This does not erase earlier backups.
 
@@ -166,7 +168,9 @@ remove the session from the entry. This does not erase earlier backups.
   This uses the vendor server and sends no camera wake command. During
   quiet periods the values can stay unchanged. **Refresh vendor status**
   bypasses the hour limit. **Last vendor refresh** shows retrieval time,
-  which can be later than the camera measurement.
+  which can be later than the camera measurement. Use this timestamp for
+  freshness. Unchanged sensors and settings no longer report again on
+  each read or motion connection change.
   If **Vendor status** shows `reconnect_required`, the vendor rejected the
   saved session. Reconnect the optional vendor account in **Configure**.
   For `refresh_failed`, check connectivity and try **Refresh vendor status**.
@@ -183,9 +187,26 @@ remove the session from the entry. This does not erase earlier backups.
   the vendor's reported settings. A successful request does not establish
   persistence or confirm recording on the card.
 
-These features are independent of video playback. Cloud status was checked
-against a GB account. Motion delivery and setting changes still need live
-verification.
+The optional account session is independent of video playback. A GB
+account received motion reports in Home Assistant. Delivery to a phone
+and the effect of vendor setting requests still need verification.
+
+## Diagnostics
+
+Open **Settings → Devices & services → ieGeek Local**, then choose
+**Download diagnostics** from the camera entry menu. This reads existing
+Home Assistant state without starting video or contacting ieGeek.
+
+- **video** shows playback mode, connection state, subscriptions, retries
+  and first frame timing. One viewer can use two subscriptions during
+  Automatic playback. An idle connection does not prove physical sleep.
+- **sd** counts queued or active reads and cached clips.
+- **vendor** shows status, last successful retrieval, motion connection
+  and pending refresh or retry timers. It is empty when disabled.
+
+The integration omits camera identifiers, addresses, account details,
+recordings and credentials. Home Assistant adds system and integration
+information. Review the file before sharing it.
 
 ## Existing development installations
 

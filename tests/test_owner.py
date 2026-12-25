@@ -1,6 +1,7 @@
 """Verify one-time account selection without contacting the vendor."""
 import asyncio
 import json
+from threading import RLock
 
 import pytest
 from homeassistant import config_entries
@@ -184,7 +185,20 @@ async def test_core_dhcp_matcher(hass, monkeypatch):
     assert await suggestion() is None
 
 
-async def test_optional_vendor(hass, monkeypatch):
+async def test_optional_vendor(hass, monkeypatch, hass_client):
+    from homeassistant.setup import async_setup_component
+    assert await async_setup_component(hass, "diagnostics", {})
+    from homeassistant.helpers.entity import Entity
+    from homeassistant.core import callback
+    writes = []
+    original = Entity.async_write_ha_state
+    @callback
+    def count(entity):
+        if hasattr(entity, "cloud") or getattr(entity, "_field", None) in ("state", "reconnects"):
+            writes.append(entity.entity_id)
+        original(entity)
+    monkeypatch.setattr(Entity, "async_write_ha_state", count)
+
     from unittest.mock import Mock
     from homeassistant.helpers import entity_registry
     from pytest_homeassistant_custom_component.common import MockConfigEntry
@@ -198,7 +212,7 @@ async def test_optional_vendor(hass, monkeypatch):
     entry = MockConfigEntry(domain="iegeek", unique_id="camera:fixture",
                             data={"vendor_live": settings})
     entry.add_to_hass(hass)
-    client = Mock(session_data={"userID": 34, "apiServer": "fixture", "openapiServer": "fixture"},
+    client = Mock(_state_lock=RLock(), session_data={"userID": 34, "apiServer": "fixture", "openapiServer": "fixture"},
                   _device_tokens={"serial": {"token": "fixture", "t":"1"}})
     client._format_sn.return_value = "serial"
     client._get_owned_devices.return_value = [dict(serial_number="123456789", device_id=12, host_key="media-key")]
@@ -222,6 +236,16 @@ async def test_optional_vendor(hass, monkeypatch):
                 while entry.runtime_data.cloud.listener is None:
                     await asyncio.sleep(.01)
 
+    from custom_components.iegeek.diagnostics import async_get_config_entry_diagnostics
+    assert (await async_get_config_entry_diagnostics(hass, entry))["vendor"] is None
+    form = await manager.options.async_init(entry.entry_id)
+    invalid = await manager.options.async_configure(form["flow_id"], {
+        "vendor": True, "motion_alerts": True, "motion_push": False,
+    })
+    assert invalid["errors"] == {"motion_alerts": "motion_required"}
+    client.authenticate.assert_not_called()
+    manager.options.async_abort(form["flow_id"])
+
     await options(vendor=True, email="@".join(("user","example.invalid")),
                   password="not-saved", motion_push=True, motion_alerts=True, vendor_controls=True)
     assert "not-saved" not in repr((entry.data,entry.options))
@@ -237,6 +261,26 @@ async def test_optional_vendor(hass, monkeypatch):
     assert lookup(":vendor_114").state == "normal"
     assert lookup(":vendor_105").state == "10"
     assert lookup(":vendor_motion").state == "unknown"
+    writes.clear()
+    entry.runtime_data.update("connecting")
+    entry.runtime_data.update("connecting")
+    entry.runtime_data.update("idle")
+    assert writes == [lookup(":stream_state").entity_id] * 2
+    writes.clear()
+    state.connection(True)
+    state.connection(True)
+    assert writes == [lookup(":vendor_connected").entity_id]
+    writes.clear()
+    report = await async_get_config_entry_diagnostics(hass, entry)
+    browser = await hass_client()
+    async with browser.get(f"/api/diagnostics/config_entry/{entry.entry_id}") as response:
+        assert response.status == 200
+        assert (await response.json())["data"] == report
+    assert report["vendor"]["motion_connected"] and report["vendor"]["status"] == "ready"
+    assert report["video"]["subscriptions"] == report["sd"]["pending_reads"] == 0
+    assert not any(value in json.dumps(report) for value in
+                   ("fixture", "123456789", "192.0.2.", "media-key", "example.invalid"))
+    assert client.get_device_config.call_count == 1
     for device, code in (("99", 1), ("12", 11)):
         state.listener._dispatch(json.dumps({"evt": code,"deviceID": device}).encode())
     await hass.async_block_till_done()
@@ -245,6 +289,7 @@ async def test_optional_vendor(hass, monkeypatch):
     await hass.async_block_till_done()
     assert lookup(":vendor_motion").attributes["event_type"] == "pir"
     await state.request("SD recording length", "20 seconds")
+    assert writes == [lookup(":vendor_motion").entity_id, lookup(":vendor_observed").entity_id]
     client.set_device_config.assert_called_once_with("123456789", {"104":0, "105":3}, False)
     assert lookup(":vendor_105").state == "10"
     # Setup and the setting readback suppress automatic refreshes for an hour.
@@ -310,7 +355,7 @@ async def test_optional_vendor(hass, monkeypatch):
     assert client.get_device_config.call_count == 8
     assert state.cancel_pending is None and state.video_changed not in relay.listeners
     client.set_device_config.assert_called_once()
-    assert "vendor_session" not in entry.data and state.closed
+    assert "vendor_session" not in entry.data and state.closed and not state.listeners
     assert entry.runtime_data.cloud is None
     assert await manager.async_unload(entry.entry_id)
 
@@ -328,7 +373,7 @@ async def test_motion_start_recovery(hass, monkeypatch, route):
                             options={"motion_push": route != "disabled"})
     entry.add_to_hass(hass)
     entry.runtime_data = Mock(listeners=set())
-    client = Mock()
+    client = Mock(_state_lock=RLock(), _device_tokens={})
     client.get_device_config.return_value = {"iot": {"154": 42}}
     monkeypatch.setattr(cloud, "restore", lambda saved: client)
     listeners = [Mock() for _ in range(5)]
@@ -395,7 +440,7 @@ async def test_status_rejection_and_recovery(hass):
     entry = MockConfigEntry(domain="iegeek", data={"vendor_session": {"serial": "fixture"}})
     entry.runtime_data = Mock(listeners=set())
     state = Cloud(hass, entry)
-    state.client = Mock()
+    state.client = Mock(_state_lock=RLock(), _device_tokens={})
     rejected = AuthenticationError("private response", details={"error_code": "1023"})
     state.client.get_device_config.side_effect = [
         {"iot": {"154": 37}}, rejected, rejected,
@@ -416,3 +461,70 @@ async def test_status_rejection_and_recovery(hass):
     await state.refresh()
     assert state.status == "ready" and state.values == {"154": 36}
     await state.close()
+
+
+async def test_renewed_credentials_survive_restart(hass, monkeypatch):
+    from copy import deepcopy
+    from unittest.mock import Mock
+    from homeassistant.exceptions import HomeAssistantError
+    from pytest_homeassistant_custom_component.common import MockConfigEntry
+    from custom_components.iegeek import cloud
+
+    original = dict(email="@".join(("user", "example.invalid")), serial="123456789", device="12",
+                    session=dict(apiServer="fixture", openapiServer="fixture",
+                                 userID=34, userToken="owner",
+                                 iotPlatformKeys={"accessid": "old", "accesskey": "key"}),
+                    token={"token": "old-device", "t": "1"})
+    entry = MockConfigEntry(domain="iegeek", data={"vendor_session": deepcopy(original)})
+    entry.add_to_hass(hass)
+    entry.runtime_data = Mock(listeners=set())
+    state = cloud.Cloud(hass, entry)
+    client = state.client = cloud.restore(state.saved)
+    serial = client._format_sn(original["serial"])
+    client._get_signature_for_openapi = Mock(return_value=("fixture", 1))
+    client.authenticate = Mock(side_effect=AssertionError)
+
+    def rotate(**kwargs):
+        client.session_data["iotPlatformKeys"]["accessid"] = "new"
+        client.session_data["mqtt"] = {"mqtt_access_id": "new"}
+        client.session_data["unrelated"] = "ignore"
+
+    def devices(**kwargs):
+        client._device_tokens[serial] = {"token": "renewed", "t": "2"}
+        client._device_tokens["other"] = {"token": "ignore", "t": "3"}
+
+    def response(code):
+        r = Mock(status_code=200)
+        r.json.return_value = {"errid": code, "iot": {"154": 42}}
+        return r
+
+    client._fetch_iot_config = Mock(side_effect=rotate)
+    client._refresh_device_tokens = Mock(side_effect=devices)
+    client._make_request = Mock(side_effect=[response(401), response(0)])
+    await state.refresh()
+    assert client._make_request.call_count == 2
+    client.authenticate.assert_not_called()
+    assert "ignore" not in repr(entry.data)
+    assert original["token"]["token"] == "old-device"
+    await state.close()
+
+    restarted = cloud.Cloud(hass, entry)
+    client = restarted.client = cloud.restore(restarted.saved)
+    assert client._device_tokens[serial] == {"token": "renewed", "t": "2"}
+    assert client.session_data["mqtt"]["mqtt_access_id"] == "new"
+    client._get_signature_for_openapi = Mock(return_value=("fixture", 1))
+    client._make_request = Mock(return_value=response(0))
+    saved = entry.data
+    await restarted.refresh()
+    assert entry.data is saved and client._make_request.call_count == 1
+    assert client._make_request.call_args.kwargs["params"]["accessid"] == "new"
+    client._device_tokens[serial]["token"] = "later"
+    client.get_device_config = Mock(return_value={"iot": {}})
+    with pytest.raises(HomeAssistantError):
+        await restarted.refresh()
+    assert entry.data is saved
+    hass.config_entries.async_update_entry(entry, data={})
+    client.get_device_config.return_value = {"iot": {"154": 41}}
+    await restarted.refresh()
+    assert "vendor_session" not in entry.data
+    await restarted.close()

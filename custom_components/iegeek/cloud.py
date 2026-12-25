@@ -160,7 +160,7 @@ class Cloud:
             )
 
     def connection(self, connected):
-        if not self.closed:
+        if not self.closed and self.connected != connected:
             self.connected = connected
             self.notify()
 
@@ -226,6 +226,26 @@ class Cloud:
                 self.read_failed(error)
             await self.ensure_listener()
 
+    def fetch_status(self):
+        """Snapshot only the configured device and its platform credentials."""
+        client = self.client
+        serial = self.saved["serial"]
+        with client._state_lock:
+            raw = client.get_device_config(serial, list(CODES))
+            token = client._device_tokens.get(client._format_sn(serial))
+            session = client.session_data
+            if (not token or not token.get("token") or not token.get("t")
+                    or session.get("userID") != self.saved["session"]["userID"]
+                    or session.get("userToken") != self.saved["session"].get("userToken")):
+                return raw, None
+            updated = dict(self.saved["session"])
+            for key in ("iotPlatformKeys", "iotCredentialsFromPlatform",
+                        "iotCredentialsExpireTime", "mqtt"):
+                if key in session:
+                    updated[key] = deepcopy(session[key])
+            return raw, dict(self.saved, session=updated,
+                             token={"token": token["token"], "t": token["t"]})
+
     async def read(self):
         # Bound failed attempts too. A manual read or setting readback
         # supersedes any pending activity refresh.
@@ -233,8 +253,7 @@ class Cloud:
         if self.cancel_pending:
             self.cancel_pending()
             self.cancel_pending = None
-        raw = await self.hass.async_add_executor_job(
-            self.client.get_device_config, self.saved["serial"], list(CODES))
+        raw, refreshed = await self.hass.async_add_executor_job(self.fetch_status)
         values = raw.get("iot")
         if not isinstance(values, dict):
             raise ValueError
@@ -247,6 +266,13 @@ class Cloud:
         # on a partial response. Some models never report a percentage.
         if ("154" in values or "154" in self.values) and parsed.get("154", 101) > 100:
             raise ValueError
+        # A concurrent options flow may already have replaced or disabled the session.
+        if (refreshed and refreshed != self.saved and not self.closed
+                and self.entry.data.get("vendor_session") == self.saved):
+            self.hass.config_entries.async_update_entry(
+                self.entry, data=dict(self.entry.data, vendor_session=refreshed)
+            )
+            self.saved = refreshed
         self.values = parsed
         self.observed = datetime.now(UTC)
         self.status = "ready"

@@ -24,7 +24,7 @@
         },
         "data_description": {
           "playback": "Automatic starts both players and prefers WebRTC. HLS adds buffering and may keep the camera awake longer. WebRTC only avoids starting FFmpeg for live view.",
-          "vendor": "Enter both login fields to connect or renew. Sign-in may log out the app. Status refreshes at setup, on request and after motion or live video when the last attempt is at least an hour old.",
+          "vendor": "Enter both login fields to connect or renew. Leave both blank to keep your current session. Turning this off also disables motion events, notifications and setting requests. Sign-in may log out the app. Status refreshes at setup, on request and after motion or live video when the last attempt is at least an hour old.",
           "motion_push": "Keeps a vendor connection open for this camera. Use one camera per owner account for push.",
           "motion_alerts": "Requires vendor motion events.",
           "vendor_controls": "Requires vendor status. Requests can change settings and affect SD recording."
@@ -32,6 +32,7 @@
       }
     },
     "error": {
+      "motion_required": "Enable Receive vendor motion events or turn off motion notifications.",
       "login_required": "Enter your email and password to connect.",
       "login_failed": "Could not verify this camera. Check your owner login and pairing.",
       "push_in_use": "Another camera on this account already uses vendor push."

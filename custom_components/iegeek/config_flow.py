@@ -109,7 +109,9 @@ class PlaybackOptions(OptionsFlowWithReload):
             password = values.pop("password", "")
             data = dict(current.data)
             if values.get("vendor"):
-                if email or password or not enabled:
+                if values.get("motion_alerts") and not values.get("motion_push"):
+                    errors["motion_alerts"] = "motion_required"
+                elif email or password or not enabled:
                     if not email or not password:
                         errors["base"] = "login_required"
                     else:
@@ -124,7 +126,7 @@ class PlaybackOptions(OptionsFlowWithReload):
                     for other in self.hass.config_entries.async_entries(DOMAIN):
                         session = other.data.get("vendor_session", {}).get("session", {})
                         if (other is not current and other.options.get("motion_push")
-                                and session.get("userID") == owner):
+                                and str(session.get("userID")) == str(owner)):
                             errors["base"] = "push_in_use"
             else:
                 data.pop("vendor_session", None)

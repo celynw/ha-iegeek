@@ -4,6 +4,17 @@ We follow [Semantic Versioning](https://semver.org/). During initial development
 minor versions introduce features or breaking changes. Patch versions contain
 backward-compatible fixes. Breaking changes will include upgrade instructions.
 
+## 0.13.0
+
+Download diagnostics from the integration entry to check video, SD activity
+and vendor connection status without waking the camera. The integration
+now saves renewed platform and device credentials after successful status
+reads. An expired owner session can still require sign-in.
+
+Unchanged vendor readings, settings and video diagnostics no longer report
+again on unrelated updates. Use **Last vendor refresh** to track successful
+reads. Configure now flags notifications enabled without motion events.
+
 ## 0.12.4
 
 Reopening an SD recording while the previous request closes now waits for

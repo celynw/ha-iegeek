@@ -6,6 +6,21 @@ from homeassistant.helpers.update_coordinator import CoordinatorEntity
 from .coordinator import IeGeekCoordinator
 
 
+def watch_value(entity, listeners, value):
+    """Write only when a shared callback changes the exposed value."""
+    previous = value()
+
+    def changed():
+        nonlocal previous
+        current = value()
+        if previous != current:
+            previous = current
+            entity.async_write_ha_state()
+
+    listeners.add(changed)
+    entity.async_on_remove(lambda: listeners.discard(changed))
+
+
 class IeGeekEntity(CoordinatorEntity[IeGeekCoordinator]):
     _attr_has_entity_name = True
 
