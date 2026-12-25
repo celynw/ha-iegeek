@@ -251,7 +251,12 @@ async def test_optional_vendor(hass, monkeypatch):
     assert client.get_device_config.call_count == 2
     assert state.cancel_pending is None
     relay = entry.runtime_data
-    state.next_read = 0
+    # Advance the activity gate relative to the loop's monotonic clock.
+    assert 3590 < state.next_read - hass.loop.time() <= 3600
+    state.next_read -= 3500
+    state.motion("pir")
+    assert state.cancel_pending is None
+    state.next_read -= 100
     relay.update("connecting")
     assert state.cancel_pending is None
     relay.update("live")

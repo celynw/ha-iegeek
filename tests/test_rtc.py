@@ -15,10 +15,12 @@ from custom_components.iegeek.rtc import Viewer
 pytestmark = [pytest.mark.asyncio, pytest.mark.usefixtures("socket_enabled")]
 
 
-@pytest.mark.parametrize("renew", [False, True])
-async def test_packet_forwarding_and_recovery(monkeypatch, renew):
-    if renew:
+@pytest.mark.parametrize("reason", ["eof", "renewal", "silence"])
+async def test_packet_forwarding_and_recovery(monkeypatch, reason):
+    if reason == "renewal":
         monkeypatch.setattr(relay, "_RENEW_SECONDS", 0.4)
+    if reason == "silence":
+        monkeypatch.setattr(relay, "_VIDEO_IDLE_SECONDS", 0.3)
     import aioice.ice
 
     monkeypatch.setattr(aioice.ice, "get_host_addresses", lambda **kwargs: ["127.0.0.1"])
@@ -41,7 +43,7 @@ async def test_packet_forwarding_and_recovery(monkeypatch, renew):
         for i in range(5):
             on_video(encoded, i * 40)
             await asyncio.sleep(0.04)
-        if renew or len(attempts) > 2:
+        if reason != "eof" or len(attempts) > 2:
             await asyncio.Future()
 
     hub = relay.Relay(dict(device=dict(deviceUUID="fixture"), profile={},
@@ -135,3 +137,31 @@ async def test_cancel_snapshot_while_connecting():
         assert not hub.feeds and hub.task is None and not hub.channel.locked()
         assert await hub.snapshot() is None
         await hub.close()
+
+async def test_idle_deadline_tracks_current_video_only(monkeypatch):
+    monkeypatch.setattr(relay, "_VIDEO_IDLE_SECONDS", 0.25)
+    hub = relay.Relay({}, None, None)
+    key = b"\0\0\1\x67\0\0\1\x68\0\0\1\x65"
+    delta = b"\0\0\1\x41"
+    started = asyncio.Event()
+
+    async def session(epoch):
+        assert hub.renewal.when() is None
+        hub.publish(epoch, delta, 0)
+        assert hub.renewal.when() is None
+        hub.publish(epoch, key, 1)
+        first = hub.renewal.when()
+        cap = hub.renew_at
+        await asyncio.sleep(0.01)
+        hub.publish(object(), key, 2)
+        assert hub.renewal.when() == first
+        hub.publish(epoch, delta, 3)
+        assert first < hub.renewal.when() < cap == hub.renew_at
+        started.set()
+        await asyncio.Future()
+
+    hub.session = session
+    async with asyncio.timeout(2), hub.subscribe():
+        await started.wait()
+    assert hub.task is None and hub.renewal is None and hub.renew_at is None
+    assert not hub.channel.locked() and not hub.feeds

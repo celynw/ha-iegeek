@@ -11,6 +11,9 @@ import time
 from .paired import load_profile
 
 _RENEW_SECONDS = 109
+# Match the H.264 idle budget. The direct transport's 40 s allowance
+# outlasts Home Assistant's 30 s stream read timeout.
+_VIDEO_IDLE_SECONDS = 14
 _LOGGER = logging.getLogger(__name__)
 _START = re.compile(b"\\x00\\x00\\x01(.)", re.DOTALL)
 
@@ -74,6 +77,7 @@ class Relay:
         self.jpeg = None
         self.jpeg_time = None
         self.renewal = None
+        self.renew_at = None
 
     def update(self, state):
         self.state = state
@@ -149,6 +153,8 @@ class Relay:
     def publish(self, epoch, frame, captured):
         if self.closed or epoch is None or epoch is not self.epoch:
             return
+        if self.renewal is not None and self.renewal.expired():
+            return
         types = {m[1][0] & 31 for m in _START.finditer(frame)}
         key = {5, 7, 8}.issubset(types)
         if key:
@@ -159,8 +165,12 @@ class Relay:
             if self.started is not None:
                 self.first_frame_seconds = round(captured - self.started, 2)
             if self.renewal is not None:
-                self.renewal.reschedule(asyncio.get_running_loop().time() + _RENEW_SECONDS)
+                self.renew_at = asyncio.get_running_loop().time() + _RENEW_SECONDS
             self.update("live")
+        if self.renewal is not None:
+            # Frames extend the idle deadline, never the scheduled renewal.
+            idle_at = asyncio.get_running_loop().time() + _VIDEO_IDLE_SECONDS
+            self.renewal.reschedule(min(self.renew_at, idle_at))
         # Use a continuous RTP clock even if a camera session restarts at zero.
         self.last_pts = max(self.last_pts + 1, int(captured * 90000))
         for feed in self.feeds:
@@ -178,6 +188,7 @@ class Relay:
                 raise
         finally:
             self.renewal = None
+            self.renew_at = None
 
     async def run(self):
         failures = 0

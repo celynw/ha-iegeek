@@ -4,6 +4,13 @@ We follow [Semantic Versioning](https://semver.org/). During initial development
 minor versions introduce features or breaking changes. Patch versions contain
 backward-compatible fixes. Breaking changes will include upgrade instructions.
 
+## 0.12.2
+
+Live view now retries after 14 seconds without video once playback has
+started. Previously a stalled direct session could wait 40 seconds and
+outlast Home Assistant's HLS stream. This reduces the risk of a frozen
+viewer. Camera wake and reconnection can still interrupt playback.
+
 ## 0.12.1
 
 With the optional vendor connection enabled, battery and other status

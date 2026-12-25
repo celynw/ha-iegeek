@@ -70,11 +70,14 @@ inbound port is required for HLS.
 - **HLS only** skips WebRTC negotiation. Existing HLS selections are kept.
   HLS uses FFmpeg to repackage video without re-encoding. It adds buffering
   and can keep the camera awake while Home Assistant expires idle streams,
-  including after Automatic switches to WebRTC.
+  including after Automatic switches to WebRTC. In Core 2026.10.4 fixtures
+  without preloading, the HLS session closed about 30 seconds after the
+  last segment request. This measures the session, not physical sleep.
 
-The camera still needs to wake and
-negotiate a session. Live view renews the session after 109 seconds
-of video. In one ZS-GX3S comparison the picture froze for about six
+The camera still needs to wake and negotiate a session. Live view renews
+the session 109 seconds after the first keyframe. If video stops arriving
+for 14 seconds during playback, the integration reconnects early.
+In one ZS-GX3S comparison the picture froze for about six
 seconds during renewal and 19 seconds at the camera’s natural cutoff.
 Recovery time varies with the camera and network.
 
