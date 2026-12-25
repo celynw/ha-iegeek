@@ -58,19 +58,25 @@ for changes and upgrade notes.
 
 ## Playback and recovery
 
-The default Home Assistant viewer uses WebRTC. The integration forwards
-compressed H.264 packets and the viewing device decodes them. No FFmpeg
-process is started for this path. The camera still needs to wake and
+In **Configure → Live playback**, **Automatic** lets Home Assistant start
+HLS and WebRTC together. The standard viewer switches to WebRTC when it
+receives video. If a remote viewer cannot establish a direct UDP path,
+HLS can continue over the authenticated Home Assistant connection.
+Both players share one active camera session. No new relay service or
+inbound port is required for HLS.
+
+- **WebRTC only** forwards compressed H.264 directly to the viewer. Choose
+  this on a working LAN to avoid starting FFmpeg and minimize battery use.
+- **HLS only** skips WebRTC negotiation. Existing HLS selections are kept.
+  HLS uses FFmpeg to repackage video without re-encoding. It adds buffering
+  and can keep the camera awake while Home Assistant expires idle streams,
+  including after Automatic switches to WebRTC.
+
+The camera still needs to wake and
 negotiate a session. Live view renews the session after 109 seconds
 of video. In one ZS-GX3S comparison the picture froze for about six
 seconds during renewal and 19 seconds at the camera’s natural cutoff.
 Recovery time varies with the camera and network.
-
-Allow direct UDP between the viewer and Home Assistant. If your browser
-or network cannot play this camera’s high-profile H.264 over WebRTC,
-choose **Configure → Use HLS instead of WebRTC** on the integration.
-HLS and explicit HLS consumers use FFmpeg to repackage the video without
-re-encoding. HLS adds buffering and may retain segments after a disconnect.
 
 The **First video frame** diagnostic is disabled by default for new
 entities. Enable it in the entity settings to troubleshoot startup.

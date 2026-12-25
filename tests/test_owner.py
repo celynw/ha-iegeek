@@ -68,11 +68,24 @@ async def test_owner_setup(hass, monkeypatch):
     ids = entity_registry.async_entries_for_config_entry(entity_registry.async_get(hass), entry.entry_id)
     camera_id, = [e.entity_id for e in ids if e.domain == "camera"]
     assert len([e for e in ids if e.domain == "sensor"]) == 3
-    assert StreamType.WEB_RTC in get_camera_from_entity_id(hass, camera_id).camera_capabilities.frontend_stream_types
+    def formats():
+        return get_camera_from_entity_id(hass, camera_id).camera_capabilities.frontend_stream_types
+
+    assert formats() == {StreamType.WEB_RTC, StreamType.HLS}
     options = await manager.options.async_init(entry.entry_id)
-    await manager.options.async_configure(options["flow_id"], {"use_hls": True})
+    await manager.options.async_configure(options["flow_id"], {"playback": "webrtc"})
     await hass.async_block_till_done()
-    assert StreamType.HLS in get_camera_from_entity_id(hass, camera_id).camera_capabilities.frontend_stream_types
+    assert formats() == {StreamType.WEB_RTC}
+    options = await manager.options.async_init(entry.entry_id)
+    await manager.options.async_configure(options["flow_id"], {"playback": "hls"})
+    await hass.async_block_till_done()
+    assert formats() == {StreamType.HLS}
+    manager.async_update_entry(entry, options={"use_hls": True})
+    await manager.async_reload(entry.entry_id)
+    assert formats() == {StreamType.HLS}
+    options = await manager.options.async_init(entry.entry_id)
+    playback = next(k for k in options["data_schema"].schema if str(k) == "playback")
+    assert playback.default() == "hls"
     assert await manager.async_unload(entry.entry_id)
 
 

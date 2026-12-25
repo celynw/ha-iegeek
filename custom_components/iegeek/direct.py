@@ -5,7 +5,7 @@ from functools import lru_cache
 import io
 from contextlib import asynccontextmanager
 
-from homeassistant.components.camera import Camera, CameraEntityFeature
+from homeassistant.components.camera import Camera, CameraEntityFeature, CameraWebRTCProvider
 
 from .backend.live import open_media_process
 
@@ -90,6 +90,10 @@ class DirectCamera(Camera):
         except (BackendProtocolError, BackendUnavailable) as exc:
             raise HomeAssistantError(str(exc)) from exc
 
+    async def _async_get_supported_webrtc_provider(self, fn):
+        # Respect HLS-only even when go2rtc accepts HTTP sources.
+        return None
+
     async def stream_source(self):
         return await self._source.source()
 
@@ -124,8 +128,20 @@ class DirectCamera(Camera):
             await super().async_will_remove_from_hass()
 
 
-class WebRTCCamera(DirectCamera):
-    async def async_handle_async_webrtc_offer(self, offer_sdp, session_id, send_message):
+class LiveProvider(CameraWebRTCProvider):
+    """Serve only this camera's packet relay. Core manages player selection."""
+
+    domain = "iegeek"
+
+    def __init__(self, camera):
+        self._relay = camera._relay
+        self._viewers = camera._viewers
+
+    def async_is_supported(self, stream_source):
+        # Never claim a URL from another camera via global provider discovery.
+        return False
+
+    async def async_handle_async_webrtc_offer(self, camera, offer_sdp, session_id, send_message):
         from .rtc import Viewer
 
         viewer = Viewer(self._relay, send_message, lambda: self._viewers.pop(session_id, None))
@@ -143,6 +159,32 @@ class WebRTCCamera(DirectCamera):
         if viewer := self._viewers.get(session_id):
             await viewer.candidate(candidate)
 
-    def close_webrtc_session(self, session_id):
+    def async_close_session(self, session_id):
         if viewer := self._viewers.get(session_id):
             viewer.close()
+
+
+class AutomaticCamera(DirectCamera):
+    def __init__(self, entry):
+        super().__init__(entry)
+        self._live_provider = LiveProvider(self)
+
+    async def _async_get_supported_webrtc_provider(self, fn):
+        # The loopback MPEG-TS source is for HLS. Send the same relay's
+        # original packets to WebRTC without a second camera session.
+        return self._live_provider
+
+
+class WebRTCCamera(AutomaticCamera):
+    """Native WebRTC keeps the frontend from also launching HLS."""
+
+    async def async_handle_async_webrtc_offer(self, offer_sdp, session_id, send_message):
+        await self._live_provider.async_handle_async_webrtc_offer(
+            self, offer_sdp, session_id, send_message
+        )
+
+    async def async_on_webrtc_candidate(self, session_id, candidate):
+        await self._live_provider.async_on_webrtc_candidate(session_id, candidate)
+
+    def close_webrtc_session(self, session_id):
+        self._live_provider.async_close_session(session_id)

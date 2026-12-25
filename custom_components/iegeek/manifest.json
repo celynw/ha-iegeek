@@ -36,5 +36,5 @@
     "pycloudedge==0.4.0",
     "pycryptodome==3.23.0"
   ],
-  "version": "0.11.0"
+  "version": "0.12.0"
 }

@@ -19,13 +19,13 @@ def area_store(hass, entry_id):
 
 async def async_setup_entry(hass, entry, async_add_entities):
     if "vendor_live" in entry.data:
-        from .direct import DirectCamera, WebRTCCamera
+        from .direct import AutomaticCamera, DirectCamera, WebRTCCamera
 
-        if entry.options.get("use_hls"):
-            async_add_entities([DirectCamera(entry)])
-        else:
+        mode = entry.options.get("playback", "hls" if entry.options.get("use_hls") else "auto")
+        if mode != "hls":
             await hass.async_add_executor_job(__import__, f"{__package__}.rtc")
-            async_add_entities([WebRTCCamera(entry)])
+        camera_type = {"auto": AutomaticCamera, "webrtc": WebRTCCamera, "hls": DirectCamera}
+        async_add_entities([camera_type[mode](entry)])
         return
     command = await hass.async_add_executor_job(
         live_capture_command, entry.runtime_data.backend.directory,

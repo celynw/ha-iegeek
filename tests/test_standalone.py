@@ -212,6 +212,26 @@ async def check_player(hass, hass_client, hass_ws_client, settings, before_play=
             assert await asyncio.to_thread(count) == 125
             cached = await card.playback_file(resolved.url.rsplit("/", 1)[-1])
             assert await asyncio.to_thread(cached.exists)
+        if sample:
+            from homeassistant.components.camera.helper import get_camera_from_entity_id
+            from aiortc import RTCConfiguration, RTCPeerConnection
+            camera = get_camera_from_entity_id(hass, camera_id)
+            await websocket.send_json_auto_id({"type": "camera/capabilities", "entity_id": camera_id})
+            caps = await websocket.receive_json()
+            assert set(caps["result"]["frontend_stream_types"]) == {"web_rtc", "hls"}
+            before_live = len(sessions)
+            # An unanswered offer must not block HLS or start a separate wake.
+            peer = RTCPeerConnection(RTCConfiguration(iceServers=[]))
+            try:
+                peer.addTransceiver("video", direction="recvonly")
+                answers = []
+                with patch("aioice.ice.get_host_addresses", return_value=["127.0.0.1"]):
+                    await camera.async_handle_async_webrtc_offer(
+                        (await peer.createOffer()).sdp, "pending", answers.append
+                    )
+                assert answers[0].answer and len(sessions) == before_live
+            finally:
+                await peer.close()
         if before_play:
             await before_play()
         await websocket.send_json_auto_id({
@@ -237,6 +257,18 @@ async def check_player(hass, hass_client, hass_ws_client, settings, before_play=
                 fragment = await reply.read()
             assert b"moof" in fragment and b"mdat" in fragment
             if sample:
+                assert len(sessions) == before_live + 1
+                # A late WebRTC receiver joins the running HLS capture.
+                viewer = camera._viewers["pending"]
+                packet = asyncio.create_task(viewer.track.recv())
+                while len(card.relay.feeds) < 2:
+                    await asyncio.sleep(0.01)
+                assert len(sessions) == before_live + 1
+                camera.close_webrtc_session("pending")
+                await viewer.close()
+                packet.cancel()
+                await asyncio.gather(packet, return_exceptions=True)
+                assert len(card.relay.feeds) == 1
                 before = len(sessions)
                 await preview()
                 assert len(sessions) == before

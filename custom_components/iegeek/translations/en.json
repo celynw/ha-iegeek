@@ -1,11 +1,20 @@
 {
+  "selector": {
+    "playback": {
+      "options": {
+        "auto": "Automatic (WebRTC and HLS)",
+        "webrtc": "WebRTC only",
+        "hls": "HLS only"
+      }
+    }
+  },
   "options": {
     "step": {
       "init": {
         "title": "Playback and optional vendor features",
         "description": "Video works without these extras. Enabling vendor features saves your email and account session in Home Assistant and backups. Your password is discarded. Disable to remove the saved session.",
         "data": {
-          "use_hls": "Use HLS instead of WebRTC",
+          "playback": "Live playback",
           "vendor": "Connect to ieGeek for camera status",
           "email": "ieGeek Cam email",
           "password": "ieGeek Cam password",
@@ -14,7 +23,7 @@
           "vendor_controls": "Allow camera setting requests through ieGeek"
         },
         "data_description": {
-          "use_hls": "Try this if your browser cannot play H.264 over WebRTC. HLS adds buffering.",
+          "playback": "Automatic starts both players and prefers WebRTC. HLS adds buffering and may keep the camera awake longer. WebRTC only avoids starting FFmpeg for live view.",
           "vendor": "Enter both login fields to connect or renew. Sign-in may log out the app. Status refreshes at setup and on request.",
           "motion_push": "Keeps a vendor connection open for this camera. Use one camera per owner account for push.",
           "motion_alerts": "Requires vendor motion events.",

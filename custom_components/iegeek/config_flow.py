@@ -139,7 +139,11 @@ class PlaybackOptions(OptionsFlowWithReload):
                 return self.async_create_entry(title="", data=values)
         defaults = user_input or current.options
         return self.async_show_form(step_id="init", errors=errors, data_schema=vol.Schema({
-            vol.Required("use_hls", default=defaults.get("use_hls", False)): bool,
+            vol.Required("playback", default=defaults.get(
+                "playback", "hls" if defaults.get("use_hls") else "auto"
+            )): selector.SelectSelector(selector.SelectSelectorConfig(
+                options=["auto", "webrtc", "hls"], translation_key="playback",
+            )),
             vol.Required("vendor", default=defaults.get("vendor", enabled)): bool,
             vol.Optional("email"): str,
             vol.Optional("password"): selector.TextSelector(

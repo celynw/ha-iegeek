@@ -4,6 +4,16 @@ We follow [Semantic Versioning](https://semver.org/). During initial development
 minor versions introduce features or breaking changes. Patch versions contain
 backward-compatible fixes. Breaking changes will include upgrade instructions.
 
+## 0.12.0
+
+**Automatic live playback** lets Home Assistant use HLS over its existing
+connection when WebRTC cannot reach the viewer. Both players start together
+and share a camera session. Home Assistant prefers WebRTC once it plays.
+
+Existing HLS selections stay on HLS. Other installations default to
+Automatic. Choose **Configure → Live playback → WebRTC only** to keep the
+previous startup behavior and avoid HLS buffering and extra idle time.
+
 ## 0.11.0
 
 **ieGeek live** now shows a cached preview. Open live view or press
