@@ -14,6 +14,7 @@ from .paired import load_profile
 _LOGGER = logging.getLogger(__name__)
 _ACTIVITY_INTERVAL = 3600
 _REPORT_DELAY = 10
+_LISTENER_RETRIES = (30, 120, 600)
 CODES = ("154", "156", "1007", "114", "140", "104", "105", "151", "106", "108", "173", "174", "224")
 # Only the deliberately supported controls may write vendor properties.
 REQUESTS = {
@@ -92,6 +93,7 @@ class Cloud:
         self.lock = asyncio.Lock()
         self.client = None
         self.listener = None
+        self.cancel_retry = None
         self.closed = False
         self.connected = False
         self.status = "starting"
@@ -160,12 +162,50 @@ class Cloud:
 
         if not self.client.get_mqtt_config():
             self.client.refresh_mqtt_config()
-        self.listener = CloudEdgeMqttListener(
+        listener = CloudEdgeMqttListener(
             self.client, on_motion=self.on_motion,
             on_connect=lambda: self.hass.loop.call_soon_threadsafe(self.connection, True),
             on_disconnect=lambda: self.hass.loop.call_soon_threadsafe(self.connection, False),
         )
-        self.listener.start()
+        try:
+            if not listener.start():
+                raise ConnectionError
+        except Exception:
+            listener.stop()
+            raise
+        self.listener = listener
+
+    async def ensure_listener(self, attempt=0):
+        """Called under the session lock. The running MQTT loop owns reconnects."""
+        if self.closed or not self.push or not self.client or self.listener is not None:
+            return
+        if self.cancel_retry:
+            self.cancel_retry()
+            self.cancel_retry = None
+        try:
+            await self.hass.async_add_executor_job(self.start_listener)
+        except Exception:
+            if self.closed:
+                return
+            if attempt == len(_LISTENER_RETRIES):
+                _LOGGER.warning("Motion listener could not start. Refresh vendor status to retry")
+                return
+
+            @callback
+            def retry(now):
+                self.cancel_retry = None
+                if not self.closed:
+                    self.entry.async_create_background_task(
+                        self.hass, self.retry_listener(attempt + 1), "ieGeek motion startup"
+                    )
+
+            delay = _LISTENER_RETRIES[attempt]
+            self.cancel_retry = async_call_later(self.hass, delay, retry)
+            _LOGGER.warning("Motion listener could not start. Retrying in %s seconds", delay)
+
+    async def retry_listener(self, attempt):
+        async with self.lock:
+            await self.ensure_listener(attempt)
 
     async def start(self):
         async with self.lock:
@@ -178,11 +218,7 @@ class Cloud:
             except Exception:
                 self.status = "refresh_failed"
                 self.notify()
-            if self.client and self.entry.options.get("motion_push"):
-                try:
-                    await self.hass.async_add_executor_job(self.start_listener)
-                except Exception:
-                    _LOGGER.warning("Motion subscription unavailable. Check the owner session")
+            await self.ensure_listener()
 
     async def read(self):
         # Bound failed attempts too. A manual read or setting readback
@@ -219,7 +255,9 @@ class Cloud:
             except Exception:
                 self.status = "refresh_failed"
                 self.notify()
-                raise HomeAssistantError("Cannot read ieGeek status. Reconnect in Configure.") from None
+                raise HomeAssistantError("Cannot read ieGeek status. Check connectivity and retry. "
+                                         "If this continues, reconnect in Configure.") from None
+            await self.ensure_listener()
 
     async def request(self, name, option):
         code, choices = REQUESTS[name]
@@ -243,6 +281,9 @@ class Cloud:
 
     async def close(self):
         self.closed = True
+        if self.cancel_retry:
+            self.cancel_retry()
+            self.cancel_retry = None
         self.entry.runtime_data.listeners.discard(self.video_changed)
         if self.cancel_pending:
             self.cancel_pending()

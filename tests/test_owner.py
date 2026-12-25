@@ -313,3 +313,73 @@ async def test_optional_vendor(hass, monkeypatch):
     assert "vendor_session" not in entry.data and state.closed
     assert entry.runtime_data.cloud is None
     assert await manager.async_unload(entry.entry_id)
+
+
+@pytest.mark.parametrize("route", ["automatic", "manual", "unload", "exhausted", "disabled"])
+async def test_motion_start_recovery(hass, monkeypatch, route):
+    from datetime import timedelta
+    from unittest.mock import Mock
+    from homeassistant.util import dt as dt_util
+    from pytest_homeassistant_custom_component.common import MockConfigEntry, async_fire_time_changed
+    from custom_components.iegeek import cloud
+    import cloudedge.mqtt as mqtt
+
+    entry = MockConfigEntry(domain="iegeek", data={"vendor_session": {"serial": "fixture"}},
+                            options={"motion_push": route != "disabled"})
+    entry.add_to_hass(hass)
+    entry.runtime_data = Mock(listeners=set())
+    client = Mock()
+    client.get_device_config.return_value = {"iot": {"154": 42}}
+    monkeypatch.setattr(cloud, "restore", lambda saved: client)
+    listeners = [Mock() for _ in range(5)]
+    for listener in listeners:
+        listener.start.return_value = False
+    listeners[-1].start.return_value = True
+    if route == "automatic":
+        listeners[1].start.side_effect = OSError
+        listeners[2].start.return_value = True
+    if route == "manual":
+        listeners[1].start.return_value = True
+    factory = Mock(side_effect=listeners)
+    monkeypatch.setattr(mqtt, "CloudEdgeMqttListener", factory)
+    state = cloud.Cloud(hass, entry)
+
+    async def advance(seconds):
+        async_fire_time_changed(hass, dt_util.utcnow() + timedelta(seconds=seconds))
+        await hass.async_block_till_done(wait_background_tasks=True)
+
+    await state.start()
+    assert state.status == "ready" and state.listener is None
+    if route == "disabled":
+        await state.refresh()
+        await state.close()
+        factory.assert_not_called()
+        return
+    listeners[0].stop.assert_called_once()
+    await advance(20)
+    assert factory.call_count == 1
+    if route == "unload":
+        await state.close()
+        await advance(31)
+        assert factory.call_count == 1 and state.cancel_retry is None
+        return
+    if route == "manual":
+        await state.refresh()
+    else:
+        await advance(31)
+        listeners[1].stop.assert_called_once()
+        await advance(121)
+        if route == "exhausted":
+            await advance(601)
+            await advance(1200)
+            assert factory.call_count == 4 and state.cancel_retry is None
+            await state.refresh()
+    active = state.listener
+    assert active is listeners[{"automatic": 2, "manual": 1, "exhausted": 4}[route]]
+    assert client.get_device_config.call_count == (1 if route == "automatic" else 2)
+    state.connection(False)
+    await state.refresh()
+    await advance(1200)
+    assert state.listener is active and state.cancel_retry is None
+    await state.close()
+    active.stop.assert_called_once()

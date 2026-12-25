@@ -4,6 +4,12 @@ We follow [Semantic Versioning](https://semver.org/). During initial development
 minor versions introduce features or breaking changes. Patch versions contain
 backward-compatible fixes. Breaking changes will include upgrade instructions.
 
+## 0.12.3
+
+Motion notifications now retry when the vendor listener fails to start.
+After three retries, use **Refresh vendor status** to try again without
+restarting Home Assistant. Reports during an outage can still be missed.
+
 ## 0.12.2
 
 Live view now retries after 14 seconds without video once playback has

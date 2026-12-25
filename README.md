@@ -171,6 +171,9 @@ remove the session from the entry. This does not erase earlier backups.
   for PIR and motion reports. Enable Home Assistant notifications or use
   the motion event entity in an automation. Use only one push listener
   per account. Reports can be missed while disconnected.
+  If the listener fails to start, the integration retries after 30 seconds,
+  then two minutes, then ten minutes. A successful manual vendor status
+  refresh also retries startup. Once started, MQTT handles reconnects.
 - **Allow camera setting requests** adds separate controls for PIR
   sensitivity, motion and human detection, and SD recording and length.
   Turning recording off can prevent new recordings. The controls show
