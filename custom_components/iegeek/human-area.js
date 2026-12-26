@@ -89,7 +89,7 @@ class HumanAreaCard extends HTMLElement {
   setConfig(config) {
     if (!/^camera\.\w+$/.test(config.entity) ||
         (config.image && !/^image\.\w+$/.test(config.image))) {
-      throw new Error("Choose the ieGeek saved snapshot camera and an optional image entity.");
+      throw new Error("Choose an ieGeek camera and an optional image entity.");
     }
     this.config = config;
     this.initialized = false;
@@ -103,16 +103,18 @@ class HumanAreaCard extends HTMLElement {
     if (!this.config) return;
     const state = hass.states[this.config.entity];
     const attrs = state?.attributes || {};
-    this.available = !!attrs.human_area_supported && state.state !== "unavailable";
+    this.vendor = !!attrs.vendor_human_area_supported;
+    this.available = (this.vendor || !!attrs.human_area_supported) && state.state !== "unavailable";
     const previous = this.ackTime;
-    this.ackTime = attrs.human_area_acknowledged_at;
-    this.ack = attrs.last_acknowledged_human_area;
-    const label = this.ack?.length ? "Area acknowledged" : "Clear acknowledged";
+    this.ackTime = this.vendor ? attrs.vendor_human_area_requested_at : attrs.human_area_acknowledged_at;
+    this.ack = this.vendor ? attrs.last_vendor_human_area_request : attrs.last_acknowledged_human_area;
+    const label = this.vendor ? (this.ack?.length ? "Area requested via ieGeek" : "Clear requested via ieGeek")
+      : (this.ack?.length ? "Area acknowledged" : "Clear acknowledged");
     this.el("#note").textContent = this.ackTime
       ? label + " · " + new Date(this.ackTime).toLocaleString() + " · Current state unverified"
       : "Current area unknown. The starting shape is a draft.";
     if (!this.available) {
-      this.el("#note").textContent = "Choose an available same-host ieGeek saved snapshot camera.";
+      this.el("#note").textContent = "Choose an available ieGeek camera. For standalone cameras, enable setting requests in Configure.";
     }
     if (!this.initialized || (!this.wasAvailable && this.available && !this.dirty)) {
       this.initialized = true;
@@ -128,7 +130,10 @@ class HumanAreaCard extends HTMLElement {
 
   loadImage() {
     const source = this._hass.states[this.config.image || this.config.entity];
-    const url = source?.attributes.entity_picture;
+    const missing = this.vendor && !this.config.image && !source?.attributes.snapshot_received_at;
+    this.el("#missing").textContent = missing
+      ? "Press Refresh snapshot on the camera, then Reload image." : "No saved snapshot available";
+    const url = missing ? null : source?.attributes.entity_picture;
     this.el("#stage").classList.remove("ready");
     if (url?.startsWith("/api/")) this.el("img").src = this._hass.hassUrl(url);
     else this.el("img").removeAttribute("src");
@@ -141,7 +146,7 @@ class HumanAreaCard extends HTMLElement {
     this.dirty = false;
     this.el("output").textContent = this.visible
       ? "Drag the handles or use arrow keys. Reload image uses the latest saved frame."
-      : "Clear acknowledged. Choose Add area to start a new draft.";
+      : "Choose Add area to start a new draft.";
     this.draw();
   }
 
@@ -182,9 +187,10 @@ class HumanAreaCard extends HTMLElement {
       return;
     }
     this.pending = clear ? "clear_human_area" : "set_human_area";
-    this.el("#confirm p").textContent = clear
-      ? "Wake the camera and remove all human alarm areas?"
-      : "Wake the camera and replace all human alarm areas with this shape?";
+    const operation = clear ? "remove all human alarm areas" : "replace all human alarm areas with this shape";
+    this.el("#confirm p").textContent = this.vendor
+      ? "Ask ieGeek to " + operation + "? Camera state cannot be verified."
+      : "Wake the camera and " + operation + "?";
     this.el("#apply").textContent = clear ? "Confirm clear" : "Confirm save";
     this.draw();
     this.el("#cancel").focus();
@@ -198,7 +204,8 @@ class HumanAreaCard extends HTMLElement {
     if (action === "set_human_area") data.points = [...this.points];
     this.pending = null;
     this.busy = true;
-    this.el("output").textContent = "Waiting for the camera to acknowledge…";
+    this.el("output").textContent = this.vendor
+      ? "Sending request to ieGeek…" : "Waiting for the camera to acknowledge…";
     this.draw();
     try {
       await this._hass.callService("iegeek", action, data);
@@ -206,7 +213,9 @@ class HumanAreaCard extends HTMLElement {
       this.dirty = false;
       this.visible = !!data.points;
       if (!this.visible) this.points = [...center];
-      this.el("output").textContent = this.visible ? "Area acknowledged." : "Clear acknowledged.";
+      this.el("output").textContent = this.vendor
+        ? "Request accepted by ieGeek. Camera state unverified."
+        : (this.visible ? "Area acknowledged." : "Clear acknowledged.");
     } catch (error) {
       this.el("output").textContent = error.message || "Camera request unconfirmed.";
     } finally {

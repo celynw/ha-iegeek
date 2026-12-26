@@ -4,6 +4,12 @@ We follow [Semantic Versioning](https://semver.org/). During initial development
 minor versions introduce features or breaking changes. Patch versions contain
 backward-compatible fixes. Breaking changes will include upgrade instructions.
 
+## 0.19.0
+
+- Enable the Human Alarm Area card and actions on standalone cameras
+  with vendor setting requests enabled. The vendor can accept a request
+  without confirming camera state or a change in detection.
+
 ## 0.18.0
 
 - Add experimental QR setup for an unpaired ZS-GX3S with a GB owner

@@ -1,6 +1,6 @@
 set_human_area:
   name: Set Human Alarm Area
-  description: Replace all human alarm areas with one eight-point polygon. Wakes the camera.
+  description: Request one eight-point polygon in place of all areas. Standalone cameras use the optional vendor connection. The local service wakes the camera.
   target:
     entity:
       integration: iegeek
@@ -15,7 +15,7 @@ set_human_area:
         object:
 clear_human_area:
   name: Clear Human Alarm Area
-  description: Wake the camera and remove all human alarm areas.
+  description: Request removal of all human alarm areas. Standalone cameras use the optional vendor connection. The local service wakes the camera.
   target:
     entity:
       integration: iegeek

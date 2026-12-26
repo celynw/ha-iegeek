@@ -358,20 +358,32 @@ class Cloud:
                                          "If this continues, reconnect in Configure.") from None
             await self.ensure_listener()
 
+    async def _send_setting(self, params):
+        if self.closed or not self.controls or self.client is None:
+            raise HomeAssistantError("Camera setting requests are unavailable")
+        try:
+            ok = await self.hass.async_add_executor_job(
+                self.client.set_device_config, self.saved["serial"], params, False)
+        except Exception:
+            ok = False
+        if not ok:
+            raise HomeAssistantError("The vendor did not confirm the request.")
+
+    async def request_area(self, points):
+        from .backend.human_area import encode_area
+
+        encoded = encode_area(points)
+        async with self.lock:
+            # Property 232 has no reliable readback. Never query it here.
+            await self._send_setting({"232": encoded})
+
     async def request(self, name, option):
         code, choices = REQUESTS[name]
         params = {code: choices[option]}
         if code == "105":
             params["104"] = 0
         async with self.lock:
-            try:
-                ok = await self.hass.async_add_executor_job(
-                    self.client.set_device_config, self.saved["serial"], params,
-                    False)
-            except Exception:
-                ok = False
-            if not ok:
-                raise HomeAssistantError("The vendor did not confirm the request. Refresh status before retrying.")
+            await self._send_setting(params)
             try:
                 await self.read()
             except Exception as error:

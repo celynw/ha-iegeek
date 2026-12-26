@@ -9,7 +9,7 @@ from homeassistant.components.camera import Camera, CameraEntityFeature, CameraW
 
 from .backend.live import open_media_process
 
-from homeassistant.exceptions import HomeAssistantError
+from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
 
 from .live import LiveSource, close_stream
 
@@ -80,8 +80,35 @@ class DirectCamera(Camera):
         self._relay = entry.runtime_data
         self._viewers = {}
         self._reported_frame = None
+        self._area_request = {}
         self._source = LiveSource(self._relay,
                                   capture=direct_capture, first_timeout=100)
+
+    async def async_set_human_area(self, points):
+        if not points:
+            raise ServiceValidationError("Use clear_human_area to remove all areas")
+        await self._request_area(points)
+
+    async def async_clear_human_area(self):
+        await self._request_area([])
+
+    async def _request_area(self, points):
+        from homeassistant.util.dt import utcnow
+
+        cloud = self._relay.cloud
+        if not cloud or not cloud.controls:
+            raise ServiceValidationError("Enable vendor camera setting requests in Configure first")
+        try:
+            await cloud.request_area(points)
+        except ValueError as exc:
+            raise ServiceValidationError(str(exc)) from exc
+        if cloud.closed:
+            return
+        self._area_request = {
+            "vendor_human_area_requested_at": utcnow().isoformat(),
+            "last_vendor_human_area_request": list(points),
+        }
+        self.async_write_ha_state()
 
     async def async_check_sd_year(self, year):
         from .backend import BackendProtocolError, BackendUnavailable
@@ -106,7 +133,11 @@ class DirectCamera(Camera):
     @property
     def extra_state_attributes(self):
         latest = self._relay.latest
-        return {"snapshot_received_at": latest[2].isoformat() if latest else None}
+        attrs = {"snapshot_received_at": latest[2].isoformat() if latest else None}
+        if self._relay.cloud and self._relay.cloud.controls:
+            attrs["vendor_human_area_supported"] = True
+            attrs.update(self._area_request)
+        return attrs
 
     async def async_camera_image(self, width=None, height=None):
         try:

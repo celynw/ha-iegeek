@@ -473,6 +473,17 @@ async def test_optional_vendor(hass, monkeypatch, hass_client):
     client.set_device_config.assert_called_once()
     assert "vendor_session" not in entry.data and state.closed and not state.listeners
     assert entry.runtime_data.cloud is None
+    camera = lookup(":live").entity_id
+    async def area(points=None):
+        data = {"entity_id": camera}
+        if points is not None:
+            data["points"] = points
+        await hass.services.async_call(
+            "iegeek", "clear_human_area" if points is None else "set_human_area", data, blocking=True)
+
+    with pytest.raises(HomeAssistantError, match="Enable vendor"):
+        await area()
+    client.set_device_config.assert_called_once()
     saved = list(state.motion_history)
     await options(vendor=True, email="@".join(("user","example.invalid")),
                   password="not-saved", motion_push=True, motion_alerts=True, vendor_controls=True)
@@ -480,6 +491,29 @@ async def test_optional_vendor(hass, monkeypatch, hass_client):
     assert list(resumed.motion_history) == saved
     assert await reports(received, received + minute) == events
     assert lookup(":vendor_motion").state in ("unknown", old_motion_state)
+    assert hass.states.get(camera).attributes["vendor_human_area_supported"]
+    calls_before = client.get_device_config.call_count
+    with pytest.raises(HomeAssistantError, match="overlapping"):
+        await area([50, 50] * 8)
+    client.set_device_config.assert_called_once()
+    shape = [40, 40, 50, 40, 60, 40, 60, 50, 60, 60, 50, 60, 40, 60, 40, 50]
+    await area(shape)
+    client.set_device_config.assert_called_with("123456789", {
+        "232": '[{"type":1,"points":[40,40,50,40,60,40,60,50,60,60,50,60,40,60,40,50]}]'
+    }, False)
+    attrs = hass.states.get(camera).attributes
+    assert attrs["last_vendor_human_area_request"] == shape
+    assert "human_area_acknowledged_at" not in attrs
+    client.set_device_config.return_value = False
+    with pytest.raises(HomeAssistantError, match="vendor did not confirm"):
+        await area()
+    assert hass.states.get(camera).attributes["last_vendor_human_area_request"] == shape
+    client.set_device_config.return_value = True
+    await area()
+    client.set_device_config.assert_called_with("123456789", {"232": "[]"}, False)
+    assert hass.states.get(camera).attributes["last_vendor_human_area_request"] == []
+    assert client.get_device_config.call_count == calls_before
+    assert all("232" not in call.args[1] for call in client.get_device_config.call_args_list)
     resumed.motion("pir")
     assert resumed.motion_history[-1][2] == saved[-1][2] + 1
     await manager.async_remove(entry.entry_id)

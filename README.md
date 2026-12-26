@@ -302,28 +302,44 @@ The integration omits camera identifiers, addresses, account details,
 recordings and credentials. Home Assistant adds system and integration
 information. Review the file before sharing it.
 
-## Existing development installations
+## Human Alarm Area
 
-The separate local service is a development tool. Existing service
-entries continue to work, including their recorder and settings features.
-New installations offer account or profile setup. The following
-dashboard and notification features apply only to development entries.
+The optional editor sends one eight-point polygon or clears **all**
+areas. Saving replaces any areas already set in the app. It does not
+add a person detector or change PIR reports into person alerts.
 
-## Optional dashboard and alerts
-
-Add `/iegeek/human-area.js` as a JavaScript module under dashboard resources,
-refresh the browser and add a manual card. Substitute your saved snapshot
-camera entity ID in this example.
+1. Enable **Allow camera setting requests through ieGeek** in Configure.
+   Press **ieGeek Refresh snapshot** to obtain a current frame.
+2. Add `/iegeek/human-area.js` as a JavaScript module under dashboard
+   resources. Refresh the browser and add a manual card using the live
+   camera entity for the device you want to configure.
 
 ```yaml
 type: custom:iegeek-human-area
-entity: camera.iegeek_saved_snapshot
+entity: camera.iegeek_live
 ```
 
-Use a recent image. Save replaces all areas with one eight-point polygon.
-Clear removes all areas. The displayed acknowledgment is cached locally.
-For actions, target the same camera with `iegeek.set_human_area` (16 alternating
-x and y percentages, measured from the top left) or `iegeek.clear_human_area`.
+3. Use **Reload image** to show the cached frame. Move the eight handles
+   with touch, mouse or arrow keys. Confirm **Save area** or **Clear areas**
+   only when you intend to replace the camera's settings.
+
+On standalone cameras the integration sends the coordinates through
+ieGeek. It shows the last request the vendor accepted during this
+session. Home Assistant may retain these attributes in Recorder.
+The integration does not query the active polygon. Delivery to the
+camera, persistence and detection behavior remain unverified.
+
+For automations, target the same camera with `iegeek.set_human_area`
+(16 alternating x and y percentages from the top left) or
+`iegeek.clear_human_area`. Both actions apply immediately without the
+card’s confirmation prompt.
+
+## Existing development installations
+
+The separate local service is a development tool. Existing service
+entries retain their recorder and settings features. For these entries,
+use the saved snapshot camera on the area card. Requests use the local
+service and cache the camera acknowledgment.
 
 Copy the optional [PIR notification blueprint](blueprints/automation/iegeek/pir.yaml)
 into the corresponding folder under your Home Assistant configuration.
