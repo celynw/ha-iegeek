@@ -70,6 +70,8 @@ async def async_setup_entry(hass, entry: IeGeekEntry):
         runtime = entry.runtime_data
         runtime.sd_card = DirectCard(runtime)
         runtime.cloud = Cloud(hass, entry) if "vendor_session" in entry.data else None
+        if runtime.cloud and runtime.cloud.push:
+            await runtime.cloud.load_history()
         await hass.config_entries.async_forward_entry_setups(entry, standalone_platforms(entry))
         if runtime.cloud:
             entry.async_create_background_task(hass, runtime.cloud.start(), "ieGeek owner session")
@@ -106,6 +108,10 @@ async def async_unload_entry(hass, entry: IeGeekEntry):
 async def async_remove_entry(hass, entry: IeGeekEntry):
     from .camera import area_store
 
+    if "vendor_live" in entry.data:
+        from .cloud import motion_store
+
+        await motion_store(hass, entry.entry_id).async_remove()
     await area_store(hass, entry.entry_id).async_remove()
     await SDTimeline(hass, entry.entry_id).remove()
     await live_history_store(hass, entry.entry_id).async_remove()

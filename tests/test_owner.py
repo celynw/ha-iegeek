@@ -369,6 +369,7 @@ async def test_optional_vendor(hass, monkeypatch, hass_client):
     assert [event["summary"] for event in events[-3:]] == ["PIR report"] * 3
     assert "Motion report" in {event["summary"] for event in events}
     assert state.motion_history.maxlen == 500
+    old_motion_state = lookup(":vendor_motion").state
     await options(vendor=False)
     assert not state.events and hass.states.is_state(calendar, "unavailable")
     await fire()
@@ -377,7 +378,18 @@ async def test_optional_vendor(hass, monkeypatch, hass_client):
     client.set_device_config.assert_called_once()
     assert "vendor_session" not in entry.data and state.closed and not state.listeners
     assert entry.runtime_data.cloud is None
-    assert await manager.async_unload(entry.entry_id)
+    saved = list(state.motion_history)
+    await options(vendor=True, email="@".join(("user","example.invalid")),
+                  password="not-saved", motion_push=True, motion_alerts=True, vendor_controls=True)
+    resumed = entry.runtime_data.cloud
+    assert list(resumed.motion_history) == saved
+    assert await reports(received, received + minute) == events
+    assert lookup(":vendor_motion").state in ("unknown", old_motion_state)
+    resumed.motion("pir")
+    assert resumed.motion_history[-1][2] == saved[-1][2] + 1
+    await manager.async_remove(entry.entry_id)
+    await hass.async_block_till_done()
+    assert await cloud.motion_store(hass, entry.entry_id).async_load() is None
 
 
 @pytest.mark.parametrize("route", ["automatic", "manual", "unload", "exhausted", "disabled"])
@@ -548,3 +560,40 @@ async def test_renewed_credentials_survive_restart(hass, monkeypatch):
     await restarted.refresh()
     assert "vendor_session" not in entry.data
     await restarted.close()
+
+
+async def test_motion_history_burst(hass):
+    from types import SimpleNamespace
+    from unittest.mock import Mock
+    from custom_components.iegeek.cloud import Cloud, motion_store
+
+    entry = SimpleNamespace(entry_id="history", data={"vendor_session": {}},
+                            options={"motion_push": True},
+                            runtime_data=SimpleNamespace(listeners=set()))
+    store = motion_store(hass, entry.entry_id)
+    await store.async_save([["broken", "pir", 1], ["2026-12-25", "motion", 2],
+                            None, ["2026-12-25T00:00:00+00:00", "other", 3]])
+    cloud = Cloud(hass, entry)
+    await cloud.load_history()
+    assert not cloud.motion_history
+    cloud._history_store.async_delay_save = Mock(wraps=cloud._history_store.async_delay_save)
+    for _ in range(502):
+        cloud.motion("pir")
+    assert cloud._history_store.async_delay_save.call_count == 1
+    assert len(cloud.motion_history) == 500
+    assert cloud.motion_history[0][2] == 3
+    from datetime import timedelta
+    from homeassistant.util import dt as dt_util
+    from pytest_homeassistant_custom_component.common import async_fire_time_changed
+
+    async_fire_time_changed(hass, dt_util.utcnow() + timedelta(seconds=6))
+    await hass.async_block_till_done(wait_background_tasks=True)
+    rows = await store.async_load()
+    assert len(rows) == 500 and rows[-1][2] == 502
+    cloud.motion("motion")
+    assert cloud._history_store.async_delay_save.call_count == 2
+    await cloud.close()
+    fresh = Cloud(hass, entry)
+    await fresh.load_history()
+    assert fresh.motion_history == cloud.motion_history
+    await fresh.close()

@@ -9,7 +9,9 @@ import logging
 from homeassistant.core import callback
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.event import async_call_later
+from homeassistant.helpers.storage import Store
 
+from .const import DOMAIN
 from .paired import load_profile
 
 _LOGGER = logging.getLogger(__name__)
@@ -80,6 +82,10 @@ def restore(saved):
     return client
 
 
+def motion_store(hass, entry_id):
+    return Store(hass, 1, f"{DOMAIN}.{entry_id}.vendor_motion", private=True, atomic_writes=True)
+
+
 class Cloud:
     def __init__(self, hass, entry):
         self.hass = hass
@@ -93,6 +99,9 @@ class Cloud:
         self.events = set()
         self.motion_history = deque(maxlen=500)
         self.motion_sequence = 0
+        self._history_store = None
+        self._history_changed = False
+        self._history_pending = False
         self.lock = asyncio.Lock()
         self.client = None
         self.listener = None
@@ -145,6 +154,37 @@ class Cloud:
         for callback in tuple(self.listeners):
             callback()
 
+    async def load_history(self):
+        store = motion_store(self.hass, self.entry.entry_id)
+        try:
+            rows = await store.async_load()
+        except (HomeAssistantError, OSError):
+            _LOGGER.warning("Could not load motion history. Keeping new reports in memory")
+            return
+        self._history_store = store
+        if not isinstance(rows, list):
+            return
+        for row in rows[-self.motion_history.maxlen:]:
+            if not isinstance(row, list) or len(row) != 3:
+                continue
+            stamp, kind, seq = row
+            if (kind not in ("pir", "motion") or not isinstance(stamp, str)
+                    or type(seq) is not int or seq <= self.motion_sequence):
+                continue
+            try:
+                received = datetime.fromisoformat(stamp)
+            except ValueError:
+                continue
+            if received.tzinfo != UTC or received.year == 9999:
+                continue
+            self.motion_history.append((received, kind, seq))
+            self.motion_sequence = seq
+
+    @callback
+    def _history_rows(self):
+        self._history_pending = False
+        return [[stamp.isoformat(), kind, seq] for stamp, kind, seq in self.motion_history]
+
     def on_motion(self, device, name, code, motion, *_):
         if motion and str(device) == self.saved["device"] and code in (1, 2):
             self.hass.loop.call_soon_threadsafe(self.motion, "pir" if code == 1 else "motion")
@@ -154,6 +194,10 @@ class Cloud:
             return
         self.motion_sequence += 1
         self.motion_history.append((datetime.now(UTC), kind, self.motion_sequence))
+        if self._history_store and not self._history_pending:
+            self._history_changed = True
+            self._history_pending = True
+            self._history_store.async_delay_save(self._history_rows, 5)
         self.activity()
         for callback in tuple(self.events):
             callback(kind)
@@ -320,6 +364,9 @@ class Cloud:
 
     async def close(self):
         self.closed = True
+        # Serialize unload with any delayed write already in the executor.
+        if self._history_changed:
+            await self._history_store.async_save(self._history_rows())
         if self.cancel_retry:
             self.cancel_retry()
             self.cancel_retry = None
