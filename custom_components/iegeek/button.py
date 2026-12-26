@@ -187,6 +187,7 @@ class RefreshSnapshot(ButtonEntity):
 
     def __init__(self, entry):
         self._relay = entry.runtime_data
+        self._attr_device_info = entry.runtime_data.device_info
         self._attr_unique_id = f"{entry.unique_id}:refresh_snapshot"
 
     async def async_press(self):
@@ -201,6 +202,7 @@ class RefreshCloud(ButtonEntity):
 
     def __init__(self, entry):
         self.cloud = entry.runtime_data.cloud
+        self._attr_device_info = entry.runtime_data.device_info
         self._attr_unique_id = f"{entry.unique_id}:refresh_vendor"
 
     async def async_press(self):

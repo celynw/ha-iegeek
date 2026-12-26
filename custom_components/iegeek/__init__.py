@@ -8,6 +8,7 @@ from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import Platform
 from homeassistant.core import SupportsResponse
 from homeassistant.helpers import config_validation as cv
+from homeassistant.helpers.device_registry import DeviceInfo
 from homeassistant.helpers.event import async_track_time_interval
 from homeassistant.helpers.service import async_register_platform_entity_service
 
@@ -68,6 +69,10 @@ async def async_setup_entry(hass, entry: IeGeekEntry):
         from .cloud import Cloud
 
         runtime = entry.runtime_data
+        runtime.device_info = DeviceInfo(
+            identifiers={(DOMAIN, entry.unique_id or entry.entry_id)},
+            manufacturer="ieGeek", name=entry.title,
+        )
         runtime.sd_card = DirectCard(runtime)
         runtime.cloud = Cloud(hass, entry) if "vendor_session" in entry.data else None
         if runtime.cloud and runtime.cloud.push:

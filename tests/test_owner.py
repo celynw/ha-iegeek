@@ -253,6 +253,8 @@ async def test_optional_vendor(hass, monkeypatch, hass_client):
     client.set_device_config.assert_not_called()
     assert state.status == "ready"
     ids = entity_registry.async_entries_for_config_entry(entity_registry.async_get(hass), entry.entry_id)
+    device_id, = {e.device_id for e in ids}
+    assert device_id
     def lookup(suffix):
         return hass.states.get(next(e.entity_id for e in ids if e.unique_id.endswith(suffix)))
     assert lookup(":vendor_154").state == "27"

@@ -319,6 +319,7 @@ class StreamDiagnostic(SensorEntity):
         self._relay = entry.runtime_data
         self._field = field
         self._attr_entity_registry_enabled_default = field != "first_frame_seconds"
+        self._attr_device_info = entry.runtime_data.device_info
         self._attr_unique_id = f"{entry.unique_id}:stream_{field}"
         self._attr_name = f"ieGeek {name}"
         self._attr_native_unit_of_measurement = unit
@@ -338,6 +339,7 @@ class CloudReading(SensorEntity):
     def __init__(self, entry, field, name, device_class, unit):
         self.cloud = entry.runtime_data.cloud
         self.field = field
+        self._attr_device_info = entry.runtime_data.device_info
         self._attr_unique_id = f"{entry.unique_id}:vendor_{field}"
         self._attr_name = f"ieGeek {name} (vendor)"
         self._attr_device_class = device_class

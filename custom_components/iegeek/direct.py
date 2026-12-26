@@ -75,6 +75,7 @@ class DirectCamera(Camera):
 
     def __init__(self, entry):
         super().__init__()
+        self._attr_device_info = entry.runtime_data.device_info
         self._attr_unique_id = f"{entry.unique_id}:live"
         self._relay = entry.runtime_data
         self._viewers = {}

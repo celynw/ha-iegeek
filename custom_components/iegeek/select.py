@@ -74,6 +74,7 @@ class CloudSetting(SelectEntity):
         self.cloud = entry.runtime_data.cloud
         self.setting = name
         self.code, self.choices = REQUESTS[name]
+        self._attr_device_info = entry.runtime_data.device_info
         self._attr_unique_id = f"{entry.unique_id}:vendor_request_{self.code}"
         self._attr_name = f"ieGeek Request {name} (vendor)"
         self._attr_options = list(self.choices)

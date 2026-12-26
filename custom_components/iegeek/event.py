@@ -60,6 +60,7 @@ class CloudMotion(EventEntity):
 
     def __init__(self, entry):
         self.cloud = entry.runtime_data.cloud
+        self._attr_device_info = entry.runtime_data.device_info
         self._attr_unique_id = f"{entry.unique_id}:vendor_motion"
 
     async def async_added_to_hass(self):
