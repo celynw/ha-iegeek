@@ -49,6 +49,21 @@ def account(email, password):
     return client
 
 
+def camera_session(client, config, email):
+    """Snapshot only the selected owner's session and this camera's token."""
+    device = config["device"]
+    serial = device["snNum"]
+    session = client.session_data
+    if str(session["userID"]) != str(config["profile"]["extra_params"]["clientid"]):
+        raise ValueError
+    token = client._device_tokens[client._format_sn(serial)]
+    if not token.get("token") or not token.get("t"):
+        raise ValueError
+    return {"email": email.strip(), "session": deepcopy(session),
+            "token": {"token": token["token"], "t": token["t"]},
+            "serial": serial, "device": str(device["deviceID"])}
+
+
 def authorize(settings, email, password):
     """Bind the optional session to the exact configured camera and owner."""
     config = load_profile(settings)
@@ -63,12 +78,7 @@ def authorize(settings, email, password):
                    and str(row.get("device_id")) == str(device["deviceID"])
                    and row.get("host_key") == device["hostKey"] for row in rows):
             raise ValueError
-        session = client.session_data
-        if str(session["userID"]) != str(config["profile"]["extra_params"]["clientid"]):
-            raise ValueError
-        token = client._device_tokens[client._format_sn(serial)]
-        return {"email": email.strip(), "session": deepcopy(session),
-                "token": dict(token), "serial": serial, "device": str(device["deviceID"])}
+        return camera_session(client, config, email)
     finally:
         client._session.close()
 

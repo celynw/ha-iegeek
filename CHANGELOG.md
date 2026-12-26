@@ -6,6 +6,8 @@ backward-compatible fixes. Breaking changes will include upgrade instructions.
 
 ## 0.16.0
 
+- Optionally enable vendor status with the initial setup login. Session
+  storage stays off by default. Existing entries keep their settings.
 - Group standalone camera entities on one Home Assistant device per entry.
 - Update local addresses from Reconfigure while keeping the camera identity,
   options and history. Changing the camera IP stops DHCP tracking for that entry.

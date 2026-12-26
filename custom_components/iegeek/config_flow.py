@@ -36,11 +36,13 @@ class IeGeekConfigFlow(OwnerSetup, ConfigFlow, domain=DOMAIN):
             return self.async_show_menu(step_id="user", menu_options=list(self.live_options))
         return await self.async_step_paired(user_input)
 
-    async def _create_live(self, settings, config):
+    async def _create_live(self, settings, config, session=None):
         await self.async_set_unique_id("camera:" + config["device"]["deviceUUID"])
         self._abort_if_unique_id_configured()
-        return self.async_create_entry(title="ieGeek live (vendor signaling)",
-                                       data={"vendor_live": settings})
+        data = {"vendor_live": settings}
+        if session is not None:
+            data["vendor_session"] = session
+        return self.async_create_entry(title="ieGeek live (vendor signaling)", data=data)
 
     async def async_step_reconfigure(self, user_input=None):
         """Correct LAN addresses without replacing the paired identity."""
@@ -156,8 +158,10 @@ class PlaybackOptions(OptionsFlowWithReload):
                     else:
                         from .cloud import authorize
                         try:
-                            data["vendor_session"] = await self.hass.async_add_executor_job(
+                            session = await self.hass.async_add_executor_job(
                                 authorize, data["vendor_live"], email, password)
+                            # DHCP may update the route while authentication is running.
+                            data = dict(current.data, vendor_session=session)
                         except Exception:
                             errors["base"] = "login_failed"
                 if not errors and values.get("motion_push"):

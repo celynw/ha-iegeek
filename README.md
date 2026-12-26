@@ -25,7 +25,9 @@ Leave stream preload off to conserve battery.
    **ieGeek Local** manually and choose **Sign in to ieGeek Cam**.
 3. Check the suggested camera IPv4 address against your router or enter
    it manually. Enter your ieGeek Cam email and password. Leave the
-   Home Assistant address blank for automatic selection.
+   Home Assistant address blank for automatic selection. To read battery,
+   Wi-Fi and SD status, optionally choose **Keep the session for vendor
+   camera status**. Signing in can sign the phone app out.
 4. Select the camera by name and serial suffix. Other models may appear.
    Open **ieGeek live** to test playback. Setup does not verify reachability.
 
@@ -174,7 +176,12 @@ with vendor services according to its own configuration.
 
 ## Optional vendor connection
 
-Open **Configure** on an existing camera and turn on **Connect to ieGeek
+If you kept the session during setup, status is already enabled. Motion
+and setting requests remain off until you enable them in **Configure**.
+If the service did not return a usable camera token, setup offers to
+continue with video and SD playback only.
+
+To add status later, open **Configure** and turn on **Connect to ieGeek
 for camera status**. Enter your UK owner login. This can sign the phone
 app out. Home Assistant saves the email, vendor session and device token
 in its configuration and backups. Successful status reads save renewed

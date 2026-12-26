@@ -651,3 +651,62 @@ async def test_motion_history_burst(hass):
     await fresh.load_history()
     assert fresh.motion_history == cloud.motion_history
     await fresh.close()
+
+
+@pytest.mark.parametrize("mode", ["default", "status", "missing"])
+async def test_setup_status_session(hass, monkeypatch, mode):
+    from cloudedge.client import CloudEdgeClient
+
+    calls = []
+
+    def login(client):
+        calls.append("login")
+        client.session_data = {"userID": 34, "apiServer": "fixture", "openapiServer": "fixture"}
+        return True
+
+    def owned(client, enhance):
+        calls.append("list")
+        for sn, token in [("987654321", "other-token"), ("123456789", "chosen-token")]:
+            if mode != "missing" or token == "other-token":
+                client._remember_device_token({"snNum": sn, "deviceSignature": token, "t": "1"})
+        return [dict(serial_number="987654321", device_id=11, host_key="other-key"),
+                dict(serial_number="123456789", device_id=12, host_key="chosen-key")]
+
+    def status(client, sn, codes):
+        calls.append(("status", sn))
+        assert client._device_tokens == {"0000000123456789": {"token": "chosen-token", "t": "1"}}
+        return {"iot": {"154": 43}}
+
+    monkeypatch.setattr(CloudEdgeClient, "authenticate", login)
+    monkeypatch.setattr(CloudEdgeClient, "_get_owned_devices", owned)
+    monkeypatch.setattr(CloudEdgeClient, "get_device_config", status)
+    manager = hass.config_entries
+    flow = await manager.flow.async_init("iegeek", context={"source": config_entries.SOURCE_USER})
+    async def submit(data):
+        return await manager.flow.async_configure(flow["flow_id"], data)
+    await submit({"next_step_id": "owner"})
+    form = dict(email="@".join(("fixture", "example.invalid")), password="temporary-password",
+                bind_ip="192.0.2.10", camera_ip="192.0.2.11")
+    if mode != "default":
+        form["keep_status"] = True
+    picker = await submit(form)
+    assert picker["step_id"] == "camera"
+    assert all(secret not in repr(picker) for secret in ("chosen-token", "other-token", form["password"]))
+    result = await submit({"camera": "2"})
+    if mode == "missing":
+        assert result["step_id"] == "video_only"
+        assert not manager.async_entries("iegeek")
+        result = await submit({})
+    entry = result["result"]
+    await hass.async_block_till_done(wait_background_tasks=True)
+    assert all(secret not in repr((entry.data, entry.options))
+               for secret in ("other-token", "other-key", form["password"], "keep_status"))
+    assert calls[:2] == ["login", "list"]
+    if mode == "status":
+        assert calls[2:] == [("status", "123456789")]
+        assert entry.runtime_data.cloud.status == "ready"
+        assert not entry.runtime_data.cloud.push and not entry.runtime_data.cloud.controls
+        assert entry.data["vendor_session"]["token"]["token"] == "chosen-token"
+    else:
+        assert len(calls) == 2 and "vendor_session" not in entry.data
+    assert await manager.async_unload(entry.entry_id)

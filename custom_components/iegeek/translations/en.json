@@ -78,6 +78,10 @@
           "private_directory": "Camera service data folder"
         }
       },
+      "video_only": {
+        "title": "Continue without vendor status?",
+        "description": "The service did not supply a usable status token for this camera. Continue to set up live video and SD playback without saving the account session. You can enable status later in Configure."
+      },
       "user": {
         "title": "Add a paired camera",
         "menu_options": {
@@ -89,6 +93,7 @@
         "title": "Connect your camera",
         "description": "Use your UK ieGeek Cam owner account. Video stays on your LAN. Starting a stream requires internet access.",
         "data": {
+          "keep_status": "Keep the session for vendor camera status",
           "email": "ieGeek Cam email",
           "password": "ieGeek Cam password",
           "bind_ip": "Home Assistant IPv4 address",
@@ -96,6 +101,7 @@
         },
         "data_description": {
           "camera_ip": "Check the suggested address against your router, or enter the camera’s IPv4 address.",
+          "keep_status": "Optional. Saves your email, session and selected camera token in Home Assistant and backups. Reads status now and after activity. Motion alerts and setting requests stay off.",
           "password": "Your password is discarded. Home Assistant saves the camera key in its configuration and backups.",
           "bind_ip": "Leave blank for automatic selection."
         }

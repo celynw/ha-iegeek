@@ -1,11 +1,11 @@
 """One-time account setup for paired cameras."""
 
-import logging
 import re
 
 import voluptuous as vol
 from homeassistant.helpers import selector
 
+from .cloud import account, camera_session
 from .paired import InvalidAddress, _address, load_profile, with_lan_address
 
 
@@ -87,9 +87,11 @@ class OwnerSetup:
                 errors["base"] = "owner_setup_failed"
             else:
                 if self._choices:
+                    self._keep_status = user_input.get("keep_status", False)
                     return await self.async_step_camera()
                 errors["base"] = "no_cameras"
         schema = vol.Schema({
+            vol.Optional("keep_status", default=False): bool,
             vol.Required("email"): str,
             vol.Required("password"): selector.TextSelector(
                 selector.TextSelectorConfig(type=selector.TextSelectorType.PASSWORD)),
@@ -98,21 +100,30 @@ class OwnerSetup:
         })
         suggested = {"camera_ip": self._suggestion.ip} if self._suggestion else {}
         if user_input:
-            suggested.update({key: user_input[key] for key in ("camera_ip", "bind_ip")
+            suggested.update({key: user_input[key] for key in ("camera_ip", "bind_ip", "keep_status")
                               if key in user_input})
         schema = self.add_suggested_values_to_schema(schema, suggested)
         return self.async_show_form(step_id="owner", errors=errors, data_schema=schema)
 
+    async def async_step_video_only(self, user_input=None):
+        if user_input is None:
+            return self.async_show_form(step_id="video_only", data_schema=vol.Schema({}))
+        self._keep_status = False
+        return await self.async_step_camera({"camera": next(iter(self._choices))})
+
     async def async_step_camera(self, user_input=None):
         if user_input is not None:
-            _, settings, config = self._choices[user_input["camera"]]
+            _, settings, config, session = self._choices[user_input["camera"]]
+            if self._keep_status and session is None:
+                self._choices = {user_input["camera"]: self._choices[user_input["camera"]]}
+                return await self.async_step_video_only()
             self._choices.clear()
             if "camera_mac" in settings and any(
                 entry.data.get("vendor_live", {}).get("camera_mac") == settings["camera_mac"]
                 for entry in self._async_current_entries()
             ):
                 return self.async_abort(reason="already_configured")
-            return await self._create_live(settings, config)
+            return await self._create_live(settings, config, session)
         labels = {key: item[0] for key, item in self._choices.items()}
         return self.async_show_form(step_id="camera", data_schema=vol.Schema({
             vol.Required("camera"): vol.In(labels),
@@ -121,21 +132,7 @@ class OwnerSetup:
 
 def owner_choices(form):
     """Close the session before showing the list. Keep only usable profiles."""
-    from cloudedge.client import AppProfile, CloudEdgeClient
-
-    # Pinned to pycloudedge 0.4.0. Its default session cache writes to disk.
-    class SetupClient(CloudEdgeClient):
-        def _load_session_cache(self):
-            return None
-
-        def _save_session_cache(self, session_data):
-            pass
-
-    profile = AppProfile(source_app="81", partner_id="81", p2p_brand="81",
-                         app_version="5.5.2", app_version_code="552")
-    client = SetupClient(form["email"].strip(), form["password"], "GB", "+44",
-                         enable_network_ping=False, app_profile=profile)
-    client.logger = logging.Logger(__name__, level=logging.CRITICAL + 1)
+    client = account(form["email"].strip(), form["password"])
     try:
         if not client.authenticate():
             raise ValueError
@@ -154,7 +151,13 @@ def owner_choices(form):
                 continue
             key = str(len(choices) + 1)
             name = device.get("name") or "Camera"
-            choices[key] = (f"{name} · Serial ending {str(serial)[-4:]}", settings, config)
+            session = None
+            if form.get("keep_status"):
+                try:
+                    session = camera_session(client, config, form["email"])
+                except (KeyError, TypeError, ValueError):
+                    pass
+            choices[key] = (f"{name} · Serial ending {str(serial)[-4:]}", settings, config, session)
         return choices
     finally:
         client._session.close()
