@@ -4,6 +4,12 @@ We follow [Semantic Versioning](https://semver.org/). During initial development
 minor versions introduce features or breaking changes. Patch versions contain
 backward-compatible fixes. Breaking changes will include upgrade instructions.
 
+## 0.24.0
+
+- Request a camera alarm interval with vendor controls enabled. Choices
+  follow the camera profile. Existing sessions need a fresh owner sign-in
+  to discover support. This setting is independent of the alert blueprint.
+
 ## 0.23.0
 
 - Add opt-in vendor alarm work mode requests for cameras advertising the

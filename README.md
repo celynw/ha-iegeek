@@ -286,6 +286,14 @@ remove the session from the entry. This does not erase earlier backups.
   Turning recording off can prevent new recordings. The controls show
   the vendor's reported settings. A successful request does not establish
   persistence or confirm recording on the card.
+- **Request Alarm interval (vendor)** offers the intervals advertised by
+  the camera at owner sign-in. Sessions saved before 0.24.0 need a fresh
+  sign-in to discover these choices. Saving credentials interrupts playback.
+  The tested profile advertises Off, 2 minutes, 5 minutes and 10 minutes.
+  Off disables the interval. It does not send a request to disable PIR.
+  Use Custom alarm work mode for manual settings. The displayed interval
+  follows the vendor report. The effect on repeated alarms and recordings
+  is unverified. To limit phone alerts alone, use the blueprint cooldown.
 - **Request Alarm work mode (vendor)** appears with setting requests
   enabled when the owner login reports the supported three-mode profile.
   Sessions saved before 0.23.0 need a new owner sign-in to learn this

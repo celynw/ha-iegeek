@@ -16,8 +16,8 @@ MODES = {"snapshot_only": 0, "ten_seconds": 10, "twenty_seconds": 20}
 async def async_setup_entry(hass, entry, async_add_entities):
     if "vendor_live" in entry.data:
         async_add_entities([
-            CloudSetting(entry, name) for name, (code, _) in REQUESTS.items()
-            if code != "201" or entry.runtime_data.cloud.alarm_modes
+            CloudSetting(entry, name) for name in REQUESTS
+            if entry.runtime_data.cloud.setting_choices(name)
         ])
         return
     if entry.runtime_data.probe_command:
@@ -76,7 +76,8 @@ class CloudSetting(SelectEntity):
     def __init__(self, entry, name):
         self.cloud = entry.runtime_data.cloud
         self.setting = name
-        self.code, self.choices = REQUESTS[name]
+        self.code = REQUESTS[name][0]
+        self.choices = self.cloud.setting_choices(name)
         self._attr_device_info = entry.runtime_data.device_info
         self._attr_unique_id = f"{entry.unique_id}:vendor_request_{self.code}"
         self._attr_name = f"ieGeek Request {name} (vendor)"

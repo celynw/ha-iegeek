@@ -268,8 +268,9 @@ async def test_optional_vendor(hass, monkeypatch, hass_client):
                   _device_tokens={"serial": {"token": "fixture", "t":"1"}})
     client._format_sn.return_value = "serial"
     client._get_owned_devices.return_value = [dict(serial_number="123456789", device_id=12, host_key="media-key")]
-    client._get_owned_devices.return_value[0]["capabilities"] = {"lwm": 1, "lwm3": 15}
-    client.get_device_config.return_value = {"iot": {"201": 2, "154": 27, "156": 2, "1007": 98, "114": 1, "105": 5,
+    client._get_owned_devices.return_value[0].update(
+        capability_version=91, capabilities={"lwm": 1, "lwm3": 15, "afq": 53})
+    client.get_device_config.return_value = {"iot": {"178": 0, "201": 2, "154": 27, "156": 2, "1007": 98, "114": 1, "105": 5,
         "115": "57.915G", "116": "57.914G"}}
     client.set_device_config.return_value = True
     monkeypatch.setattr(cloud, "account", lambda *args: client)
@@ -311,6 +312,10 @@ async def test_optional_vendor(hass, monkeypatch, hass_client):
     assert device_id
     def lookup(suffix):
         return hass.states.get(next(e.entity_id for e in ids if e.unique_id.endswith(suffix)))
+    interval = lookup(":vendor_request_178")
+    assert interval.state == "Off"
+    assert interval.attributes["options"] == ["Off", "2 minutes", "5 minutes", "10 minutes"]
+    assert "178" in client.get_device_config.call_args.args[1]
     alarm_mode = lookup(":vendor_request_201")
     assert alarm_mode.state == "Custom"
     assert alarm_mode.attributes["options"] == ["Power Saving", "Performance", "Custom"]
@@ -542,6 +547,18 @@ async def test_optional_vendor(hass, monkeypatch, hass_client):
         client.set_device_config.assert_called_with("123456789", {"201": value}, False)
         assert lookup(":vendor_request_201").state == "Custom"
     assert all("369" not in call.args[1] for call in client.get_device_config.call_args_list)
+    assert lookup(":vendor_request_178").state == "unknown"
+    before = client.set_device_config.call_count
+    with pytest.raises(HomeAssistantError, match="unavailable"):
+        await resumed.request("Alarm interval", "1 minute")
+    assert client.set_device_config.call_count == before
+    client.get_device_config.return_value["iot"]["178"] = "4"
+    for label, code in (("2 minutes", 2), ("5 minutes", 4), ("10 minutes", 5), ("Off", 0)):
+        await hass.services.async_call("select", "select_option", {
+            "entity_id": interval.entity_id, "option": label}, blocking=True)
+        client.set_device_config.assert_called_with("123456789", {"178": code}, False)
+        assert lookup(":vendor_request_178").state == "5 minutes"
+    assert client.set_device_config.call_count == before + 4
     resumed.motion("pir")
     assert resumed.motion_history[-1][2] == saved[-1][2] + 1
     await manager.async_remove(entry.entry_id)
@@ -773,10 +790,10 @@ async def test_setup_status_session(hass, monkeypatch, mode):
             if mode != "missing" or token == "other-token":
                 client._remember_device_token({"snNum": sn, "deviceSignature": token, "t": "1"})
         return [dict(serial_number="987654321", device_id=11, host_key="other-key"),
-                dict(serial_number="123456789", device_id=12, host_key="chosen-key", capabilities={"lwm": "1"})]
+                dict(serial_number="123456789", device_id=12, host_key="chosen-key", capability_version=91, capabilities={"lwm": "1", "afq": "53"})]
 
     def status(client, sn, codes):
-        assert "201" not in codes and "369" not in codes
+        assert "178" not in codes and "201" not in codes and "369" not in codes
         calls.append(("status", sn))
         assert client._device_tokens == {"0000000123456789": {"token": "chosen-token", "t": "1"}}
         return {"iot": {"154": 43}}
@@ -813,6 +830,7 @@ async def test_setup_status_session(hass, monkeypatch, mode):
         from homeassistant.helpers import entity_registry
         entities = entity_registry.async_entries_for_config_entry(entity_registry.async_get(hass), entry.entry_id)
         assert not any(":vendor_night_" in entity.unique_id for entity in entities)
+        assert entry.data["vendor_session"]["alarm_interval_mask"] == 53
         assert entry.data["vendor_session"]["alarm_modes"] is True
         assert entry.data["vendor_session"]["token"]["token"] == "chosen-token"
     else:
@@ -1043,3 +1061,32 @@ async def test_unsupported_alarm_profile(hass, caps):
     with pytest.raises(HomeAssistantError, match="unavailable"):
         await state.request("Alarm work mode", "Custom")
     client.set_device_config.assert_not_called()
+
+
+@pytest.mark.parametrize("version, mask, expected", [
+    (21, 53, 0), (22, "64", 64), (91, None, 0), (91, True, 0),
+    (91, -1, 0), (91, 128, 0), (None, 53, 0), (91, "bad", 0),
+])
+async def test_interval_capabilities(version, mask, expected):
+    from custom_components.iegeek.cloud import _interval_mask
+
+    assert _interval_mask({"capability_version": version}, {"afq": mask}) == expected
+
+
+async def test_interval_legacy_and_partial_profiles(hass):
+    from types import SimpleNamespace
+    from unittest.mock import Mock
+    from homeassistant.exceptions import HomeAssistantError
+    from custom_components.iegeek.cloud import Cloud
+
+    state = Cloud(hass, SimpleNamespace(options={"vendor_controls": True},
+                                        data={"vendor_session": {"alarm_modes": True}}))
+    state.client = Mock()
+    assert not state.setting_choices("Alarm interval")
+    assert "178" not in state.status_codes
+    with pytest.raises(HomeAssistantError, match="unavailable"):
+        await state.request("Alarm interval", "Off")
+    state.client.set_device_config.assert_not_called()
+    state.saved["alarm_interval_mask"] = 75
+    assert list(state.setting_choices("Alarm interval")) == ["30 seconds", "Off", "1 minute", "3 minutes"]
+    assert "178" in state.status_codes

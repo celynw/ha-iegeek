@@ -22,6 +22,9 @@ _LISTENER_RETRIES = (30, 120, 600)
 CODES = ("154", "156", "1007", "114", "115", "116", "140", "104", "105", "151", "106", "108", "173", "174", "224")
 # Only the deliberately supported controls may write vendor properties.
 REQUESTS = {
+    # MotionActivity uses bit 6 first, then bits 0–5. Values are codes, not minutes.
+    "Alarm interval": ("178", {"30 seconds": 6, "Off": 0, "1 minute": 1,
+                               "2 minutes": 2, "3 minutes": 3, "5 minutes": 4, "10 minutes": 5}),
     "Alarm work mode": ("201", {"Power Saving": 0, "Performance": 1, "Custom": 2}),
     "PIR sensitivity": ("151", {str(n): n for n in range(1, 11)}),
     "SD recording length": ("105", {"10 seconds": 5, "20 seconds": 3}),
@@ -51,6 +54,16 @@ def account(email, password):
     return client
 
 
+def _interval_mask(row, caps):
+    version = row.get("capability_version")
+    afq = caps.get("afq") if isinstance(caps, dict) else None
+    if type(version) is not int or version < 22:
+        return 0
+    if type(afq) is str and afq.isascii() and afq.isdigit() and len(afq) <= 3:
+        afq = int(afq)
+    return afq if type(afq) is int and 0 < afq <= 127 else 0
+
+
 def camera_session(client, config, email, row):
     """Snapshot only the selected owner's session and this camera's token."""
     device = config["device"]
@@ -63,7 +76,8 @@ def camera_session(client, config, email, row):
         raise ValueError
     caps = row.get("capabilities")
     lwm = caps.get("lwm") if isinstance(caps, dict) else None
-    return {"alarm_modes": type(lwm) in (int, str) and str(lwm) == "1",
+    return {"alarm_interval_mask": _interval_mask(row, caps),
+            "alarm_modes": type(lwm) in (int, str) and str(lwm) == "1",
             "email": email.strip(), "session": deepcopy(session),
             "token": {"token": token["token"], "t": token["t"]},
             "serial": serial, "device": str(device["deviceID"])}
@@ -315,9 +329,19 @@ class Cloud:
     def alarm_modes(self):
         return self.controls and self.saved.get("alarm_modes") is True
 
+    def setting_choices(self, name):
+        code, choices = REQUESTS[name]
+        if code == "201" and not self.alarm_modes:
+            return {}
+        if code == "178":
+            mask = self.saved.get("alarm_interval_mask", 0) if self.controls else 0
+            return {label: value for label, value in choices.items() if mask & (1 << value)}
+        return choices
+
     @property
     def status_codes(self):
-        return (*CODES, "201") if self.alarm_modes else CODES
+        codes = (*CODES, "201") if self.alarm_modes else CODES
+        return (*codes, "178") if self.setting_choices("Alarm interval") else codes
 
     def fetch_status(self):
         """Snapshot only the configured device and its platform credentials."""
@@ -428,13 +452,14 @@ class Cloud:
             await self._send_setting({"232": encoded})
 
     async def request(self, name, option):
-        code, choices = REQUESTS[name]
-        params = {code: choices[option]}
-        if code == "105":
-            params["104"] = 0
         async with self.lock:
-            if code == "201" and not self.alarm_modes:
-                raise HomeAssistantError("Alarm work mode is unavailable for this camera")
+            choices = self.setting_choices(name)
+            if option not in choices:
+                raise HomeAssistantError(f"{name} option is unavailable for this camera")
+            code = REQUESTS[name][0]
+            params = {code: choices[option]}
+            if code == "105":
+                params["104"] = 0
             await self._send_setting(params)
             try:
                 await self.read()
