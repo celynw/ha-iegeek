@@ -9,7 +9,7 @@ from aiohttp import web
 from homeassistant.components.http import HomeAssistantView
 from homeassistant.components.media_player import BrowseError, MediaClass
 from homeassistant.components.media_source import BrowseMediaSource, MediaSource, PlayMedia, Unresolvable
-from homeassistant.util.dt import now, utc_from_timestamp
+from homeassistant.util.dt import as_local, now, utc_from_timestamp
 
 from .backend import BackendProtocolError, BackendUnavailable
 from .backend.sd import SdClip, wake_camera_time
@@ -101,6 +101,8 @@ class IeGeekMediaSource(MediaSource):
         if (entry and "vendor_live" in entry.data
                 and (path == "indexed" or path.partition("/")[0] == "pir")):
             raise BrowseError("Local wake history is unavailable")
+        if path == "motion" or path.startswith("motion/"):
+            return await self._browse_motion(entry_id, path.partition("/")[2])
         if path == "cached" or path.startswith("cached/"):
             card = _sd_card(self.hass, entry_id)
             if card is None or "vendor_live" not in entry.data:
@@ -138,6 +140,11 @@ class IeGeekMediaSource(MediaSource):
             if "vendor_live" in entry.data:
                 label = "SD card" if len(entries) == 1 else f"SD card · {entry.title}"
                 sd_folders.append(_directory(f"{entry.entry_id}/sd", label))
+                cloud = entry.runtime_data.cloud
+                if cloud and cloud.push and cloud.motion_history:
+                    suffix = f" · {entry.title}" if len(entries) > 1 else ""
+                    sd_folders.append(_directory(f"{entry.entry_id}/motion",
+                                                 "Find SD recordings by motion report" + suffix))
                 if entry.runtime_data.sd_card.cached_recordings():
                     suffix = f" · {entry.title}" if len(entries) > 1 else ""
                     sd_folders.append(_directory(f"{entry.entry_id}/cached",
@@ -222,6 +229,48 @@ class IeGeekMediaSource(MediaSource):
             if clip is not None:
                 children.append(_sd_video(entry_id, clip))
         return _directory(f"{entry_id}/event/{recording}", f"Event {media.report.sequence}", children)
+
+    async def _browse_motion(self, entry_id, key):
+        """Use the receipt date as a search hint, not a recording identifier."""
+        entry = self.hass.config_entries.async_get_entry(entry_id)
+        card = _sd_card(self.hass, entry_id)
+        if card is None or "vendor_live" not in entry.data:
+            raise BrowseError("Motion history is unavailable")
+        cloud = entry.runtime_data.cloud
+        if not cloud or not cloud.push:
+            raise BrowseError("Vendor motion reports are disabled")
+        root = f"{entry_id}/motion"
+        reports = []
+        for received, kind, sequence in reversed(cloud.motion_history):
+            local = as_local(received)
+            identifier = f"{sequence}-{received:%Y%m%d%H%M%S%f}"
+            label = "PIR" if kind == "pir" else "Motion"
+            title = f"{label} received {local:%Y-%m-%d %H:%M:%S %Z}"
+            if not key:
+                reports.append(_directory(f"{root}/{identifier}", title))
+            elif key == identifier:
+                break
+        else:
+            if key:
+                raise BrowseError("This motion report is no longer available")
+            return _directory(root, "Select a report to check the SD card", reports)
+
+        # Camera timelines contain wall times only. Keep every result visible.
+        target = local.replace(tzinfo=None)
+        try:
+            clips = await card.day(target.date())
+        except (BackendProtocolError, BackendUnavailable) as exc:
+            raise BrowseError(str(exc)) from exc
+        if _sd_card(self.hass, entry_id) is not card:
+            raise BrowseError("The camera's SD card is unavailable")
+        by_time = sorted(clips, key=lambda clip: abs(clip.start - target))
+        children = [_sd_video(entry_id, clip) for clip in by_time]
+        if target.hour == 0 and target.date() > date.min:
+            previous = (target.date() - timedelta(days=1)).isoformat()
+            children.append(_directory(f"{entry_id}/sd/{previous}", f"Check previous day · {previous}"))
+        if not children:
+            raise BrowseError("No recordings found for this date. Recent recordings may still be saving.")
+        return _directory(f"{root}/{key}", f"{title} · Nearest start times first", children)
 
     async def _browse_sd(self, entry_id, path):
         card = _sd_card(self.hass, entry_id)

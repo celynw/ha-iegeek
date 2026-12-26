@@ -13,6 +13,8 @@ from tempfile import TemporaryDirectory
 from time import monotonic
 from uuid import uuid4
 
+from homeassistant.util import dt as dt_util
+
 from .backend import BackendProtocolError, BackendUnavailable
 from .backend import card_wire as wire
 from .backend.sd import SdCard, MAX_CACHED_CLIPS, _day_intervals, _day_clips
@@ -288,7 +290,7 @@ class DirectCard(SdCard):
         self._calendar.pop(key, None)
         kind, day = key
         # Keep current-day results short-lived so new events appear promptly.
-        ttl = 1800 if kind == "day" and day < date.today() else 60
+        ttl = 1800 if kind == "day" and day < dt_util.now().date() else 60
         now = monotonic()
         self._calendar[key] = (now + ttl, result)
         if len(self._calendar) > 64:

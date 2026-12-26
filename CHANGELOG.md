@@ -6,6 +6,8 @@ backward-compatible fixes. Breaking changes will include upgrade instructions.
 
 ## 0.17.0
 
+- Open a motion report in Media to browse the day’s SD clips by start
+  time proximity. Use the Home Assistant time zone for current-day caching.
 - Browse cached SD recordings directly, including during live view.
   Expired selections in this folder never wake the camera.
 - Include SD free space when vendor status reports usable capacities.

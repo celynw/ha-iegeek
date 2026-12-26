@@ -363,6 +363,39 @@ async def test_optional_vendor(hass, monkeypatch, hass_client):
     minute = timedelta(minutes=1)
     assert not await reports(received - minute, received)
     assert [item["summary"] for item in await reports(received, received + minute)] == ["PIR report"]
+    from unittest.mock import AsyncMock, patch
+    from homeassistant.components.media_player import BrowseError
+    from homeassistant.util.dt import as_local
+    from custom_components.iegeek.media_source import IeGeekMediaSource
+    media = IeGeekMediaSource(hass)
+    card = entry.runtime_data.sd_card
+    target = as_local(received)
+    intervals = ["000000-000010", "115900-115910", "235900-235910"]
+    with patch.object(card, "execute", AsyncMock(return_value=intervals)) as execute:
+        root = await media.async_browse_media(Mock(identifier=None))
+        motion, = [folder for folder in root.children if folder.identifier.endswith("/motion")]
+        history = await media.async_browse_media(motion)
+        report, = history.children
+        assert "PIR received" in report.title
+        with pytest.raises(BrowseError, match="no longer available"):
+            await media.async_browse_media(Mock(identifier=report.identifier + "x"))
+        execute.assert_not_awaited()
+        result = await media.async_browse_media(report)
+        await media.async_browse_media(report)
+        execute.assert_awaited_once()
+        assert execute.await_args.args[0].day == target.date()
+        assert len([child for child in result.children if child.can_play]) == 3
+        seconds = target.hour * 3600 + target.minute * 60 + target.second + target.microsecond / 1e6
+        choices = {0: "00:00:00", 43140: "11:59:00", 86340: "23:59:00"}
+        closest = min(choices, key=lambda value: (abs(seconds - value), -value))
+        assert choices[closest] in result.children[0].title
+        assert "camera time" in result.children[0].title
+        assert (await media.async_resolve_media(result.children[0])).mime_type == "video/mp4"
+        midnight = target.replace(hour=0, minute=0, second=3)
+        with patch("custom_components.iegeek.media_source.as_local", return_value=midnight):
+            early = await media.async_browse_media(report)
+            assert early.children[-1].identifier.endswith("/sd/" + (target.date() - timedelta(days=1)).isoformat())
+        execute.assert_awaited_once()
     assert client.get_device_config.call_count == 1
     await state.request("SD recording length", "20 seconds")
     assert writes == [lookup(":vendor_motion").entity_id, lookup(":vendor_observed").entity_id]

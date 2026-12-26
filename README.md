@@ -148,6 +148,15 @@ in camera time. Days missing from the index load on demand. Calendar
 and current-day results are cached for one minute, earlier days for up
 to 30 minutes. The camera may overwrite footage before a refresh.
 
+With vendor motion events enabled, **Find SD recordings by motion
+report** appears in **ieGeek recordings** after the first report. The
+report list is local. Choosing one can wake the camera to read that
+day directly, skipping the month scan. It lists the day’s clips nearest
+the receipt time first. Home Assistant uses its own time zone for reports
+and the camera’s clock for clips. A delayed report or clock difference
+can put the relevant recording elsewhere. During the first hour after
+midnight you can also check the previous day.
+
 Playback is video only. Each selection has its own authenticated URL.
 When the player requests it, Home Assistant downloads the selected interval
 before playback, so longer recordings take longer to start. Intervals

@@ -779,3 +779,21 @@ async def test_sd_calendar_eviction_keeps_fresh_dates(monkeypatch):
     now[0] = 1800
     assert sd._cached(("day", days[0])) is None
     await sd.close()
+
+
+async def test_sd_uses_home_assistant_date_for_cache_expiry(monkeypatch):
+    from datetime import datetime, timedelta
+    from custom_components.iegeek import card
+    from custom_components.iegeek.relay import Relay
+
+    local = datetime(2020, 3, 1, 23, 30)
+    monkeypatch.setattr(card.dt_util, "now", lambda: local)
+    monkeypatch.setattr(card, "monotonic", lambda: 0)
+    sd = card.DirectCard(Relay({}, None, None))
+    today = ("day", local.date())
+    previous = ("day", local.date() - timedelta(days=1))
+    sd._remember(today, ())
+    sd._remember(previous, ())
+    monkeypatch.setattr(card, "monotonic", lambda: 61)
+    assert sd._cached(today) is None and sd._cached(previous) == ()
+    await sd.close()
