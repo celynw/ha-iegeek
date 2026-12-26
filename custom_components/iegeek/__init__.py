@@ -26,7 +26,7 @@ def standalone_platforms(entry):
     platforms = [Platform.CAMERA, Platform.SENSOR, Platform.BUTTON]
     if entry.runtime_data.cloud:
         if entry.runtime_data.cloud.push:
-            platforms.append(Platform.EVENT)
+            platforms.extend((Platform.EVENT, Platform.CALENDAR))
         if entry.runtime_data.cloud.controls:
             platforms.append(Platform.SELECT)
     return platforms

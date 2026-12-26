@@ -288,6 +288,22 @@ async def test_optional_vendor(hass, monkeypatch, hass_client):
     state.listener._dispatch(b'{"params":{"result":{"evt":"1","deviceID":"12"}}}')
     await hass.async_block_till_done()
     assert lookup(":vendor_motion").attributes["event_type"] == "pir"
+    from datetime import timedelta
+    calendar = lookup(":vendor_history").entity_id
+    async def reports(start, end):
+        result = await hass.services.async_call(
+            "calendar", "get_events",
+            {"entity_id": calendar, "start_date_time": start, "end_date_time": end},
+            blocking=True, return_response=True,
+        )
+        return result[calendar]["events"]
+
+    assert len(state.motion_history) == 1
+    received = state.motion_history[0][0]
+    minute = timedelta(minutes=1)
+    assert not await reports(received - minute, received)
+    assert [item["summary"] for item in await reports(received, received + minute)] == ["PIR report"]
+    assert client.get_device_config.call_count == 1
     await state.request("SD recording length", "20 seconds")
     assert writes == [lookup(":vendor_motion").entity_id, lookup(":vendor_observed").entity_id]
     client.set_device_config.assert_called_once_with("123456789", {"104":0, "105":3}, False)
@@ -311,7 +327,6 @@ async def test_optional_vendor(hass, monkeypatch, hass_client):
     relay.update("live")
     assert state.cancel_pending is pending
     client.get_device_config.return_value = {"iot": {"154": "19", "156": 0}}
-    from datetime import timedelta
     from homeassistant.util import dt as dt_util
     from pytest_homeassistant_custom_component.common import async_fire_time_changed
 
@@ -350,7 +365,12 @@ async def test_optional_vendor(hass, monkeypatch, hass_client):
     state.next_read = 0
     state.motion("pir")
     assert state.cancel_pending is not None
+    events = await reports(received, received + minute)
+    assert [event["summary"] for event in events[-3:]] == ["PIR report"] * 3
+    assert "Motion report" in {event["summary"] for event in events}
+    assert state.motion_history.maxlen == 500
     await options(vendor=False)
+    assert not state.events and hass.states.is_state(calendar, "unavailable")
     await fire()
     assert client.get_device_config.call_count == 8
     assert state.cancel_pending is None and state.video_changed not in relay.listeners

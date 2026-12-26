@@ -4,6 +4,11 @@ We follow [Semantic Versioning](https://semver.org/). During initial development
 minor versions introduce features or breaking changes. Patch versions contain
 backward-compatible fixes. Breaking changes will include upgrade instructions.
 
+## 0.14.0
+
+- Show the latest 500 vendor motion reports in Home Assistant Calendar
+  when vendor motion events are enabled. History clears on reload or restart.
+
 ## 0.13.2
 
 Selecting an uncached SD recording during live view now tells the Home

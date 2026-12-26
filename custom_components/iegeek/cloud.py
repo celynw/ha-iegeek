@@ -1,6 +1,7 @@
 """Optional owner session. Live video never depends on this extra connection."""
 
 import asyncio
+from collections import deque
 from copy import deepcopy
 from datetime import UTC, datetime
 import logging
@@ -90,6 +91,8 @@ class Cloud:
         self.observed = None
         self.listeners = set()
         self.events = set()
+        self.motion_history = deque(maxlen=500)
+        self.motion_sequence = 0
         self.lock = asyncio.Lock()
         self.client = None
         self.listener = None
@@ -149,6 +152,8 @@ class Cloud:
     def motion(self, kind):
         if self.closed:
             return
+        self.motion_sequence += 1
+        self.motion_history.append((datetime.now(UTC), kind, self.motion_sequence))
         self.activity()
         for callback in tuple(self.events):
             callback(kind)

@@ -12,9 +12,48 @@ from .entity import IeGeekEntity
 
 
 async def async_setup_entry(hass, entry, async_add_entities):
+    if "vendor_live" in entry.data:
+        async_add_entities([VendorHistory(entry)])
+        return
     async_add_entities([WakeHistory(entry, "pir_history")])
     if entry.runtime_data.sd_card is not None:
         async_add_entities([SDHistory(entry, "sd_history")])
+
+
+class VendorHistory(CalendarEntity):
+    """Reports received during this entry session, including repeated reports."""
+
+    _attr_name = "ieGeek motion history (vendor)"
+    _attr_should_poll = False
+
+    def __init__(self, entry):
+        self.cloud = entry.runtime_data.cloud
+        self._attr_unique_id = f"{entry.unique_id}:vendor_history"
+
+    @property
+    def event(self):
+        return None
+
+    async def async_added_to_hass(self):
+        await super().async_added_to_hass()
+        self.cloud.events.add(self._report)
+        self.async_on_remove(lambda: self.cloud.events.discard(self._report))
+
+    @callback
+    def _report(self, kind):
+        self.async_update_event_listeners()
+
+    async def async_get_events(self, hass, start_date, end_date):
+        return [
+            CalendarEvent(
+                start=received, end=received + timedelta(seconds=1),
+                summary="PIR report" if kind == "pir" else "Motion report",
+                description="Received via ieGeek. Recording availability is unknown.",
+                uid=f"vendor-{received.isoformat()}-{sequence}",
+            )
+            for received, kind, sequence in self.cloud.motion_history
+            if start_date <= received < end_date
+        ]
 
 
 class WakeHistory(IeGeekEntity, CalendarEntity):

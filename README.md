@@ -185,6 +185,11 @@ remove the session from the entry. This does not erase earlier backups.
   for PIR and motion reports. Enable Home Assistant notifications or use
   the motion event entity in an automation. Use only one push listener
   per account. Reports can be missed while disconnected.
+  The **ieGeek motion history (vendor)** calendar shows the last 500
+  reports received since setup or reload. Each one-second marker shows
+  when Home Assistant received a PIR or motion report. Repeats may refer
+  to the same movement. A marker does not confirm a recording. Browsing
+  uses memory only. Restarting Home Assistant clears this history.
   If the listener fails to start, the integration retries after 30 seconds,
   then two minutes, then ten minutes. A successful manual vendor status
   refresh also retries startup. Once started, MQTT handles reconnects.
