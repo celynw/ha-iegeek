@@ -42,6 +42,45 @@ class IeGeekConfigFlow(OwnerSetup, ConfigFlow, domain=DOMAIN):
         return self.async_create_entry(title="ieGeek live (vendor signaling)",
                                        data={"vendor_live": settings})
 
+    async def async_step_reconfigure(self, user_input=None):
+        """Correct LAN addresses without replacing the paired identity."""
+        entry = self._get_reconfigure_entry()
+        current = entry.data.get("vendor_live")
+        if current is None:
+            return self.async_abort(reason="not_standalone")
+        if user_input is None:
+            self._original_network = current
+        errors = {}
+        suggested = {"camera_ip": current["camera_ip"]}
+        if not current.get("auto_bind"):
+            suggested["bind_ip"] = current["bind_ip"]
+        if user_input is not None:
+            suggested = user_input
+            try:
+                addresses = await with_lan_address(self.hass, user_input)
+            except InvalidAddress as err:
+                field, reason = err.args
+                errors[field] = reason
+            else:
+                if entry.data.get("vendor_live") != self._original_network:
+                    return self.async_abort(reason="network_changed")
+                updated = {**current, **addresses}
+                if updated["camera_ip"] != current["camera_ip"]:
+                    updated.pop("camera_mac", None)
+                if "camera_mac" in updated:
+                    updated["auto_bind"] = not user_input.get("bind_ip", "").strip()
+                else:
+                    updated.pop("auto_bind", None)
+                return self.async_update_reload_and_abort(
+                    entry, data_updates={"vendor_live": updated},
+                    reload_even_if_entry_is_unchanged=False,
+                )
+        schema = vol.Schema({vol.Required("camera_ip"): str, vol.Optional("bind_ip"): str})
+        return self.async_show_form(
+            step_id="reconfigure", errors=errors,
+            data_schema=self.add_suggested_values_to_schema(schema, suggested),
+        )
+
     async def async_step_paired(self, user_input=None):
         errors = {}
         if user_input is not None:

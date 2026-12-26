@@ -37,6 +37,21 @@ to that MAC so later DHCP reports can update its address. Changing the
 suggestion or setting up without one keeps the address fixed. Reserve
 fixed addresses in the router. Existing entries keep their original settings.
 
+### Change a local address
+
+In **Settings → Devices & services → ieGeek Local**, open the camera entry
+menu and choose **Reconfigure**. Enter the camera address shown by your
+router. Leave the Home Assistant address blank to select the interface
+for that address. A change reloads the entry and interrupts playback.
+It preserves the pairing, entity IDs and saved history. If vendor status
+is enabled, reloading also reconnects that service.
+
+Changing the camera IP manually stops tracking the previously discovered
+MAC. Reserve the new address in your router. Changing only the Home
+Assistant address keeps an existing DHCP association.
+
+### Account and profile data
+
 Setup uses pycloudedge to read the owner's devices. The integration saves
 the selected camera identifiers, media key and addresses in Home Assistant.
 Protect your configuration and backups. By default the password and account session

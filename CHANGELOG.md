@@ -4,6 +4,12 @@ We follow [Semantic Versioning](https://semver.org/). During initial development
 minor versions introduce features or breaking changes. Patch versions contain
 backward-compatible fixes. Breaking changes will include upgrade instructions.
 
+## 0.16.0
+
+- Group standalone camera entities on one Home Assistant device per entry.
+- Update local addresses from Reconfigure while keeping the camera identity,
+  options and history. Changing the camera IP stops DHCP tracking for that entry.
+
 ## 0.15.0
 
 - Keep up to 500 vendor motion reports across restarts and reloads.

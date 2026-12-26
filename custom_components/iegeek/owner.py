@@ -40,6 +40,8 @@ class OwnerSetup:
                     updated = await with_lan_address(self.hass, updated)
                 except InvalidAddress:
                     return self.async_abort(reason="not_camera")
+                if entry.data.get("vendor_live") != current:
+                    return self.async_abort(reason="already_configured")
                 self.hass.config_entries.async_update_entry(
                     entry, data={**entry.data, "vendor_live": updated})
                 self.hass.config_entries.async_schedule_reload(entry.entry_id)

@@ -43,6 +43,17 @@
   },
   "config": {
     "step": {
+      "reconfigure": {
+        "title": "Update local network addresses",
+        "description": "Check the camera address in your router. Changing it switches this camera to a fixed address and stops automatic DHCP updates. Saving a change reloads the camera and interrupts playback.",
+        "data": {
+          "camera_ip": "Camera LAN IPv4 address",
+          "bind_ip": "Home Assistant IPv4 address"
+        },
+        "data_description": {
+          "bind_ip": "Leave blank to select the local address for this camera automatically."
+        }
+      },
       "paired": {
         "title": "Live video on your existing Wi-Fi (experimental)",
         "description": "Keep your camera paired with your UK ieGeek account. This advanced option uses an existing private `device_info.json` file on Home Assistant. To set up without a file, go back and choose sign-in. Do not reset your camera.\n\nHome Assistant and the camera need internet access to start each session. Video travels directly over your local network. This setup provides live video only. Open the camera after setup to test playback.",
@@ -109,6 +120,9 @@
       "no_cameras": "No cameras with usable pairing details were found. Check that the camera is paired with this owner account."
     },
     "abort": {
+      "network_changed": "The network settings changed while this form was open. Reopen Reconfigure to see the new addresses.",
+      "reconfigure_successful": "Network settings saved.",
+      "not_standalone": "Manage the camera network in your existing service.",
       "already_configured": "This camera or backend directory is already configured.",
       "not_camera": "No matching camera found."
     },

@@ -147,6 +147,58 @@ async def test_dhcp(hass, monkeypatch, override):
         await hass.async_block_till_done()
         assert entry.data["vendor_live"]["camera_ip"] == "192.0.2.22"
         assert entry.data["vendor_live"]["bind_ip"] == "192.0.2.30"
+    from homeassistant.helpers import device_registry, entity_registry
+    registry = entity_registry.async_get(hass)
+    def entity_devices():
+        return {e.entity_id: e.device_id for e in
+                entity_registry.async_entries_for_config_entry(registry, entry.entry_id)}
+    before = entity_devices()
+    device_id, = set(before.values())
+    assert device_id
+    device = device_registry.async_get(hass).async_get(device_id)
+    assert device.identifiers == {("iegeek", entry.unique_id)}
+    assert device.manufacturer == "ieGeek"
+    original = entry.data["vendor_live"]
+    manager = hass.config_entries
+    async def start():
+        return await manager.flow.async_init("iegeek", context={
+            "source": config_entries.SOURCE_RECONFIGURE, "entry_id": entry.entry_id,
+        })
+
+    change = await start()
+    assert change["step_id"] == "reconfigure"
+    assert "media-key" not in repr(change)
+    fields = {str(k): k for k in change["data_schema"].schema}
+    assert fields["camera_ip"].description["suggested_value"] == original["camera_ip"]
+    old = entry.runtime_data
+    invalid = await configure(change["flow_id"], {"camera_ip": "8.8.8.8"})
+    assert invalid["errors"] == {"camera_ip": "invalid_ip"}
+    assert entry.runtime_data is old
+    same = {"camera_ip": original["camera_ip"], "bind_ip": original["bind_ip"]}
+    if not override:
+        same.pop("bind_ip")
+        lookup.side_effect = None
+        lookup.return_value = original["bind_ip"]
+    assert (await configure(change["flow_id"], same))["reason"] == "reconfigure_successful"
+    await hass.async_block_till_done()
+    assert entry.runtime_data is old and entry.data["vendor_live"] == original
+
+    if not override:
+        stale = await start()
+        await discover(hass, ip="192.0.2.45")
+        await hass.async_block_till_done()
+        assert (await configure(stale["flow_id"], same))["reason"] == "network_changed"
+        assert entry.data["vendor_live"]["camera_ip"] == "192.0.2.45"
+        assert entry.data["vendor_live"]["camera_mac"] == original["camera_mac"]
+        old = entry.runtime_data
+
+    change = await start()
+    fixed = {"camera_ip": "192.0.2.60", "bind_ip": "192.0.2.40"}
+    assert (await configure(change["flow_id"], fixed))["reason"] == "reconfigure_successful"
+    await hass.async_block_till_done()
+    assert entry.runtime_data is not old
+    assert before == entity_devices()
+    assert entry.data["vendor_live"] == {**fixed, "identity": original["identity"]}
     assert len(calls) == 1
     assert await hass.config_entries.async_unload(entry.entry_id)
 
