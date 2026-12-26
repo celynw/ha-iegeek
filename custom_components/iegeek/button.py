@@ -4,6 +4,7 @@ import asyncio
 from datetime import UTC, datetime
 
 from homeassistant.components.button import ButtonEntity
+from homeassistant.const import EntityCategory
 from homeassistant.exceptions import HomeAssistantError
 
 from .backend import BackendProtocolError, BackendUnavailable
@@ -21,6 +22,8 @@ async def async_setup_entry(hass, entry, async_add_entities):
         buttons = [RefreshSnapshot(entry)]
         if entry.runtime_data.cloud:
             buttons.append(RefreshCloud(entry))
+            if entry.runtime_data.cloud.controls:
+                buttons.extend(VendorNightVision(entry, mode) for mode in MODES)
         async_add_entities(buttons)
         return
     if command := entry.runtime_data.probe_command:
@@ -195,6 +198,25 @@ class RefreshSnapshot(ButtonEntity):
             await self._relay.refresh_snapshot()
         except (ConnectionError, TimeoutError, ValueError) as exc:
             raise HomeAssistantError(str(exc) or "No new camera frame received") from exc
+
+
+class VendorNightVision(ButtonEntity):
+    """Send one vendor request. Never infer the current mode from button state."""
+
+    _attr_entity_category = EntityCategory.CONFIG
+    _attr_icon = "mdi:weather-night"
+    _attr_should_poll = False
+    _attr_has_entity_name = True
+
+    def __init__(self, entry, mode):
+        self._cloud = entry.runtime_data.cloud
+        self._mode = mode
+        self._attr_device_info = entry.runtime_data.device_info
+        self._attr_unique_id = f"{entry.unique_id}:vendor_night_{mode}"
+        self._attr_translation_key = f"vendor_{mode}"
+
+    async def async_press(self):
+        await self._cloud.request_night_vision(self._mode)
 
 
 class RefreshCloud(ButtonEntity):

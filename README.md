@@ -269,6 +269,13 @@ remove the session from the entry. This does not erase earlier backups.
   Turning recording off can prevent new recordings. The controls show
   the vendor's reported settings. A successful request does not establish
   persistence or confirm recording on the card.
+- With setting requests enabled, the camera device also has three
+  night-vision buttons. **Request Intelligent Vision** can use white
+  light on motion. **Request Full Color with night light** may keep a
+  light on at night and use more battery. **Request Black and White**
+  asks for monochrome night vision. Each press sends a vendor request.
+  The button time records a press. It cannot confirm the active mode.
+  The integration avoids querying the mode because reads can affect output.
 
 The optional account session is independent of video playback. A GB
 account received motion reports in Home Assistant. Delivery to a phone

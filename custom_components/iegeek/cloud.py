@@ -398,6 +398,13 @@ class Cloud:
         if not ok:
             raise HomeAssistantError("The vendor did not confirm the request.")
 
+    async def request_night_vision(self, mode):
+        from .backend.night_vision import MODES
+
+        # Reading 209 can affect camera output. Send only the selected request.
+        async with self.lock:
+            await self._send_setting({"209": MODES[mode]})
+
     async def request_area(self, points):
         from .backend.human_area import encode_area
 

@@ -514,6 +514,20 @@ async def test_optional_vendor(hass, monkeypatch, hass_client):
     assert hass.states.get(camera).attributes["last_vendor_human_area_request"] == []
     assert client.get_device_config.call_count == calls_before
     assert all("232" not in call.args[1] for call in client.get_device_config.call_args_list)
+    async def press(mode):
+        await hass.services.async_call("button", "press", {
+            "entity_id": lookup(":vendor_night_" + mode).entity_id}, blocking=True)
+
+    count = client.set_device_config.call_count
+    for mode, value in (("full_color", 1), ("black_and_white", 2), ("intelligent_vision", 0)):
+        await press(mode)
+        client.set_device_config.assert_called_with("123456789", {"209": value}, False)
+    assert client.set_device_config.call_count == count + 3
+    client.set_device_config.return_value = False
+    with pytest.raises(HomeAssistantError, match="vendor did not confirm"):
+        await press("intelligent_vision")
+    assert client.get_device_config.call_count == calls_before
+    assert all("209" not in call.args[1] for call in client.get_device_config.call_args_list)
     resumed.motion("pir")
     assert resumed.motion_history[-1][2] == saved[-1][2] + 1
     await manager.async_remove(entry.entry_id)
@@ -781,6 +795,9 @@ async def test_setup_status_session(hass, monkeypatch, mode):
         assert calls[2:] == [("status", "123456789")]
         assert entry.runtime_data.cloud.status == "ready"
         assert not entry.runtime_data.cloud.push and not entry.runtime_data.cloud.controls
+        from homeassistant.helpers import entity_registry
+        entities = entity_registry.async_entries_for_config_entry(entity_registry.async_get(hass), entry.entry_id)
+        assert not any(":vendor_night_" in entity.unique_id for entity in entities)
         assert entry.data["vendor_session"]["token"]["token"] == "chosen-token"
     else:
         assert len(calls) == 2 and "vendor_session" not in entry.data

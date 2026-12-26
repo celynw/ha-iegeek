@@ -6,6 +6,8 @@ backward-compatible fixes. Breaking changes will include upgrade instructions.
 
 ## 0.20.0
 
+- Offer three night-vision request buttons with vendor setting controls
+  enabled. Full Color can turn on the camera light. No mode readback.
 - Offer a Home Assistant repair when the vendor explicitly rejects a
   saved session. Keep media available while waiting for the owner.
 
