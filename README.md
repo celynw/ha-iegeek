@@ -153,7 +153,11 @@ When the player requests it, Home Assistant downloads the selected interval
 before playback, so longer recordings take longer to start. Intervals
 are split into clips of up to two minutes. Up to four prepared MP4s
 are cached in a temporary directory until eviction or integration unload.
-Opening a fifth clip evicts the least recently used one. Replaying or
+Opening a fifth clip evicts the least recently used one.
+After playing a clip, reopen **Media → ieGeek recordings** and choose
+**Cached SD recordings** for the most recently played copies, including
+during live view. This folder only appears while copies are available.
+An expired selection here never downloads a recording again. Replaying or
 seeking in a cached clip does not start another camera session.
 Live view and new SD downloads share one camera connection. While live
 view is active, Home Assistant can replay cached recordings. For a new
@@ -191,7 +195,9 @@ an expired session, enter the login again. Turn the connection off to
 remove the session from the entry. This does not erase earlier backups.
 
 - Battery, charging, Wi-Fi strength and SD status come from the vendor's
-  last reported values. Home Assistant reads them at setup and again
+  last reported values. **SD card free** shows a percentage only when a
+  healthy card reports comparable total and remaining capacities. Its
+  attributes show both original values. The service may omit them. Home Assistant reads them at setup and again
   ten seconds after a motion report or the start of video if the last
   attempt was at least an hour ago. Reports in a burst share one read.
   This uses the vendor server and sends no camera wake command. During

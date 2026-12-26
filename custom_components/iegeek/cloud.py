@@ -18,7 +18,7 @@ _LOGGER = logging.getLogger(__name__)
 _ACTIVITY_INTERVAL = 3600
 _REPORT_DELAY = 10
 _LISTENER_RETRIES = (30, 120, 600)
-CODES = ("154", "156", "1007", "114", "140", "104", "105", "151", "106", "108", "173", "174", "224")
+CODES = ("154", "156", "1007", "114", "115", "116", "140", "104", "105", "151", "106", "108", "173", "174", "224")
 # Only the deliberately supported controls may write vendor properties.
 REQUESTS = {
     "PIR sensitivity": ("151", {str(n): n for n in range(1, 11)}),
@@ -317,7 +317,7 @@ class Cloud:
         if not isinstance(values, dict):
             raise ValueError
         parsed = {k: int(v) for k, v in values.items()
-                  if k in CODES and type(v) in (str, int) and str(v).isascii()
+                  if k in CODES and k not in ("115", "116") and type(v) in (str, int) and str(v).isascii()
                   and str(v).isdigit() and len(str(v)) <= 3}
         if not parsed:
             raise ValueError
@@ -332,6 +332,11 @@ class Cloud:
                 self.entry, data=dict(self.entry.data, vendor_session=refreshed)
             )
             self.saved = refreshed
+        if parsed.get("114") == 1:
+            for code in ("115", "116"):
+                capacity = values.get(code)
+                if isinstance(capacity, str) and len(capacity) <= 14:
+                    parsed[code] = capacity
         self.values = parsed
         self.observed = datetime.now(UTC)
         self.status = "ready"

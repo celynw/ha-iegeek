@@ -19,6 +19,7 @@ async def async_setup_entry(hass, entry, async_add_entities):
                 ("156", "Charge status", None, None),
                 ("1007", "Wi-Fi strength", None, PERCENTAGE),
                 ("114", "SD card", None, None),
+                ("sd_free", "SD card free", None, PERCENTAGE),
                 ("140", "SD recording", None, None),
                 ("105", "SD recording length", None, "s"),
                 ("status", "Vendor status", None, None),
@@ -246,6 +247,18 @@ class SDCardStatus(ObservedDiagnostic):
         return attrs
 
 
+def _free_percent(total_capacity, free_capacity):
+    """Compare matching firmware units without assuming a byte conversion."""
+    capacities = (total_capacity, free_capacity)
+    if not all(isinstance(text, str) and re.fullmatch(r"[0-9]{1,6}(?:[.][0-9]{1,6})?G", text)
+               for text in capacities):
+        return None
+    total, free = (float(text[:-1]) for text in capacities)
+    if total <= 0 or free > total:
+        return None
+    return round(100 * free / total, 3)
+
+
 class SDCardFree(ObservedDiagnostic):
     """Report a ratio only for comparable readings on a healthy card."""
 
@@ -264,14 +277,7 @@ class SDCardFree(ObservedDiagnostic):
         card = self.reading
         if card is None or card.status != 1:
             return None
-        # Both values use the same firmware suffix. No byte conversion needed.
-        capacities = (card.total_capacity, card.free_capacity)
-        if not all(re.fullmatch(r"[0-9]{1,6}(?:[.][0-9]{1,6})?G", text or "") for text in capacities):
-            return None
-        total, free = (float(text[:-1]) for text in capacities)
-        if total <= 0 or free > total:
-            return None
-        return round(100 * free / total, 3)
+        return _free_percent(card.total_capacity, card.free_capacity)
 
 
 class CheckResult(IeGeekEntity, SensorEntity):
@@ -347,12 +353,20 @@ class CloudReading(SensorEntity):
 
     async def async_added_to_hass(self):
         await super().async_added_to_hass()
-        watch_value(self, self.cloud.listeners, lambda: self.native_value)
+        watch_value(self, self.cloud.listeners, lambda: (self.native_value, self.extra_state_attributes))
+
+    @property
+    def extra_state_attributes(self):
+        if self.field == "sd_free" and self.native_value is not None:
+            return {"total_capacity": self.cloud.values["115"], "free_capacity": self.cloud.values["116"]}
+        return None
 
     @property
     def native_value(self):
         if self.field in ("observed", "status"):
             return getattr(self.cloud, self.field)
+        if self.field == "sd_free":
+            return _free_percent(self.cloud.values.get("115"), self.cloud.values.get("116"))
         if self.field == "connected":
             return "connected" if self.cloud.connected else "disconnected"
         value = self.cloud.values.get(self.field)

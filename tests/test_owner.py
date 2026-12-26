@@ -268,7 +268,8 @@ async def test_optional_vendor(hass, monkeypatch, hass_client):
                   _device_tokens={"serial": {"token": "fixture", "t":"1"}})
     client._format_sn.return_value = "serial"
     client._get_owned_devices.return_value = [dict(serial_number="123456789", device_id=12, host_key="media-key")]
-    client.get_device_config.return_value = {"iot": {"154": 27, "156": 2, "1007": 98, "114": 1, "105": 5}}
+    client.get_device_config.return_value = {"iot": {"154": 27, "156": 2, "1007": 98, "114": 1, "105": 5,
+        "115": "57.915G", "116": "57.914G"}}
     client.set_device_config.return_value = True
     monkeypatch.setattr(cloud, "account", lambda *args: client)
     monkeypatch.setattr(CloudEdgeMqttListener, "start", lambda self: True)
@@ -313,6 +314,11 @@ async def test_optional_vendor(hass, monkeypatch, hass_client):
     assert lookup(":vendor_156").state == "charged"
     assert lookup(":vendor_1007").state == "98"
     assert lookup(":vendor_114").state == "normal"
+    assert {"115", "116"} <= set(client.get_device_config.call_args.args[1])
+    free = lookup(":vendor_sd_free")
+    assert float(free.state) == 99.998
+    assert free.attributes["total_capacity"] == "57.915G"
+    assert free.attributes["free_capacity"] == "57.914G"
     assert lookup(":vendor_105").state == "10"
     assert lookup(":vendor_motion").state == "unknown"
     writes.clear()
@@ -391,6 +397,8 @@ async def test_optional_vendor(hass, monkeypatch, hass_client):
     await fire()
     assert client.get_device_config.call_count == 3
     assert lookup(":vendor_154").state == "19"
+    assert lookup(":vendor_sd_free").state == "unknown"
+    assert "free_capacity" not in lookup(":vendor_sd_free").attributes
     assert state.cancel_pending is None and relay.task is None
     state.motion("pir")
     assert state.cancel_pending is None

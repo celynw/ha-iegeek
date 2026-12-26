@@ -4,6 +4,12 @@ We follow [Semantic Versioning](https://semver.org/). During initial development
 minor versions introduce features or breaking changes. Patch versions contain
 backward-compatible fixes. Breaking changes will include upgrade instructions.
 
+## 0.17.0
+
+- Browse cached SD recordings directly, including during live view.
+  Expired selections in this folder never wake the camera.
+- Include SD free space when vendor status reports usable capacities.
+
 ## 0.16.0
 
 - Optionally enable vendor status with the initial setup login. Session
