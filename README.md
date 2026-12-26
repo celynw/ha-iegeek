@@ -186,10 +186,13 @@ remove the session from the entry. This does not erase earlier backups.
   the motion event entity in an automation. Use only one push listener
   per account. Reports can be missed while disconnected.
   The **ieGeek motion history (vendor)** calendar shows the last 500
-  reports received since setup or reload. Each one-second marker shows
+  reports saved locally for this camera. Each one-second marker shows
   when Home Assistant received a PIR or motion report. Repeats may refer
   to the same movement. A marker does not confirm a recording. Browsing
-  uses memory only. Restarting Home Assistant clears this history.
+  uses memory only. Home Assistant saves times, types and sequence numbers
+  locally in batches of five seconds. An abrupt shutdown can lose recent
+  reports. Disabling the listener hides this history. Removing the entry
+  deletes its saved calendar, though backups and Recorder can retain data.
   If the listener fails to start, the integration retries after 30 seconds,
   then two minutes, then ten minutes. A successful manual vendor status
   refresh also retries startup. Once started, MQTT handles reconnects.
@@ -202,6 +205,21 @@ remove the session from the entry. This does not erase earlier backups.
 The optional account session is independent of video playback. A GB
 account received motion reports in Home Assistant. Delivery to a phone
 and the effect of vendor setting requests still need verification.
+
+### Phone notifications
+
+1. Enable **Receive vendor motion events**. Leave the built-in panel
+   notification off if you only want phone alerts.
+2. In **Settings → Automations & scenes → Blueprints**, import the
+   [vendor motion blueprint](https://github.com/celynw/ha-iegeek/blob/main/blueprints/automation/iegeek/vendor_motion.yaml)
+   using that link. Create an automation from it.
+3. Select **ieGeek Motion (vendor)**. Optionally add schedule or presence
+   conditions. Choose your phone notification action and use
+   `{{ alert_message }}` for its message and `{{ alert_title }}` for its title.
+
+The automation sends text on receipt of PIR and motion reports. It does
+not fetch video or wait for SD recording. Repeated reports can send
+multiple alerts. Delivery depends on the notification service you select.
 
 ## Diagnostics
 

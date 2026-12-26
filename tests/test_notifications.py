@@ -117,3 +117,41 @@ async def verify_live_notification(hass, live, clip):
     assert hass.states.get(live).attributes["event_type"] == "live_pir"
     print("LIVE_PIR_ALERT", flush=True)
     await asyncio.sleep(10)
+
+
+async def test_vendor_alerts(hass):
+    path = "blueprints/automation/iegeek/vendor_motion.yaml"
+    target = Path(hass.config.path(path))
+    target.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copy(Path(__file__).resolve().parents[1] / path, target)
+    entity = "event.vendor_motion"
+    hass.states.async_set(entity, "unknown")
+    alerts = []
+    hass.bus.async_listen("test_vendor_alert", lambda event: alerts.append(event.data))
+    assert await async_setup_component(hass, "automation", {"automation": [{
+        "alias": "Vendor alert", "use_blueprint": {"path": "iegeek/vendor_motion.yaml",
+        "input": {"motion": entity, "conditions": [
+            {"condition": "state", "entity_id": "schedule.alerts", "state": "on"},
+        ], "delivery": [{
+            "event": "test_vendor_alert",
+            "event_data": {"message": "{{ alert_message }}", "title": "{{ alert_title }}"},
+        }]}},
+    }]})
+    await hass.async_block_till_done()
+
+    async def report(second, kind):
+        hass.states.async_set(entity, f"2026-12-15T13:00:{second:02}+00:00",
+                              {"event_type": kind, "friendly_name": "Garden"})
+        await hass.async_block_till_done()
+
+    hass.states.async_set("schedule.alerts", "on")
+    await report(1, "pir")
+    await report(2, "motion")
+    await report(3, "live_pir")
+    hass.states.async_set("schedule.alerts", "off")
+    await report(4, "pir")
+    hass.states.async_set("schedule.alerts", "on")
+    hass.states.async_set(entity, "unavailable")
+    await report(5, "pir")
+    assert [item["message"].split()[0] for item in alerts] == ["PIR", "Motion"]
+    assert all(item["title"] == "Garden" for item in alerts)

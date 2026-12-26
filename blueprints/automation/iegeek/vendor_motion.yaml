@@ -1,0 +1,46 @@
+blueprint:
+  name: ieGeek • Vendor motion alerts
+  description: >-
+    Enable Receive vendor motion events in ieGeek first. Choose your phone
+    notification action below. This automation never starts video.
+  domain: automation
+  input:
+    motion:
+      name: ieGeek Motion (vendor)
+      selector:
+        entity:
+          filter:
+            - integration: iegeek
+              domain: event
+    conditions:
+      name: When to notify
+      description: Optional schedule, presence or other conditions. All must pass.
+      default: []
+      selector:
+        condition: {}
+    delivery:
+      name: Notification actions
+      description: >-
+        Choose a notification action and enter {{ alert_message }} as the
+        message. Use {{ alert_title }} for the optional title.
+      selector:
+        action: {}
+
+mode: parallel
+max: 20
+triggers:
+  - trigger: event.received
+    target:
+      entity_id: !input motion
+    options:
+      event_type: [pir, motion]
+conditions:
+  - condition: and
+    conditions: !input conditions
+actions:
+  - variables:
+      alert_title: "{{ trigger.to_state.name }}"
+      alert_message: >-
+        {{ 'PIR' if trigger.to_state.attributes.event_type == 'pir' else 'Motion' }}
+        report received at {{ as_local(as_datetime(trigger.to_state.state)).strftime('%H:%M:%S') }}.
+  - sequence: !input delivery

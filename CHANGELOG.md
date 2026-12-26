@@ -4,6 +4,13 @@ We follow [Semantic Versioning](https://semver.org/). During initial development
 minor versions introduce features or breaking changes. Patch versions contain
 backward-compatible fixes. Breaking changes will include upgrade instructions.
 
+## 0.15.0
+
+- Keep up to 500 vendor motion reports across restarts and reloads.
+  Remove the camera entry to delete its saved calendar.
+- Add a standalone notification blueprint with optional conditions and
+  your choice of notification action. Import it separately from GitHub.
+
 ## 0.14.0
 
 - Show the latest 500 vendor motion reports in Home Assistant Calendar
