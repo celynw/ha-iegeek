@@ -129,6 +129,39 @@ async def check_player(hass, hass_client, hass_ws_client, settings, before_play=
             response = await hass.services.async_call("iegeek", "check_sd_year",
                 {"entity_id": camera_id, "year": 2022}, blocking=True, return_response=True)
             assert response[camera_id]["months"] == ["2022-12"]
+        async def listing(day, **options):
+            response = await hass.services.async_call("iegeek", "list_sd_recordings",
+                {"entity_id": camera_id, "day": day, **options}, blocking=True, return_response=True)
+            return response[camera_id]
+
+        with patch.object(card, "execute", AsyncMock(side_effect=[
+            ["100000-100010", "110000-110020"], [],
+        ])) as reads:
+            cached = await listing("2026-12-01")
+            assert cached["clips"][0]["media_content_id"] == clips.children[0].media_content_id
+            assert await listing("2026-12-01", cache_only=True) == cached
+            assert (await listing("2026-12-02", cache_only=True))["total"] is None
+            reads.assert_not_awaited()
+            first, same = await asyncio.gather(*(listing("2026-12-02", limit=1) for _ in range(2)))
+            assert same == first and first["total"] == 2 and first["next_offset"] == 1
+            assert first["clips"] == [{
+                "start": "2026-12-02T11:00:00", "seconds": 20,
+                "media_content_id": f"media-source://iegeek/{folder}/2026-12-02T11:00:00/20",
+            }]
+            last = await listing("2026-12-02", offset=first["next_offset"])
+            assert last["next_offset"] is None and last["clips"][0]["seconds"] == 10
+            reads.assert_awaited_once()
+            assert await listing("2026-12-03") == {
+                "day": "2026-12-03", "total": 0, "next_offset": None, "clips": [],
+            }
+            assert (await listing("2026-12-03", cache_only=True))["total"] == 0
+            with patch("custom_components.iegeek.card.monotonic", return_value=float("inf")):
+                assert (await listing("2026-12-03", cache_only=True))["total"] is None
+            assert reads.await_count == 2
+        async with entry.runtime_data.channel:
+            with pytest.raises(HomeAssistantError, match="Close live view"):
+                await listing("2026-12-04")
+            assert await listing("2026-12-01") == cached
         websocket = await hass_ws_client()
         client = await hass_client()
         if sample:

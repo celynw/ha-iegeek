@@ -77,6 +77,7 @@ class DirectCamera(Camera):
         super().__init__()
         self._attr_device_info = entry.runtime_data.device_info
         self._attr_unique_id = f"{entry.unique_id}:live"
+        self._entry_id = entry.entry_id
         self._relay = entry.runtime_data
         self._viewers = {}
         self._reported_frame = None
@@ -109,6 +110,36 @@ class DirectCamera(Camera):
             "last_vendor_human_area_request": list(points),
         }
         self.async_write_ha_state()
+
+    async def async_list_sd_recordings(self, day, offset, limit, cache_only):
+        """Return a page of camera-clock clips without downloading video."""
+        from homeassistant.components.media_source import generate_media_source_id
+        from .backend import BackendProtocolError, BackendUnavailable
+        from .const import DOMAIN
+
+        try:
+            card = self._relay.sd_card
+            clips = card.cached_day(day) if cache_only else await card.day(day)
+        except (BackendProtocolError, BackendUnavailable) as exc:
+            raise HomeAssistantError(str(exc)) from exc
+        if clips is None:
+            return {"day": day.isoformat(), "total": None, "next_offset": None, "clips": []}
+        end = offset + limit
+        return {
+            "day": day.isoformat(),
+            "total": len(clips),
+            "next_offset": end if end < len(clips) else None,
+            "clips": [
+                {
+                    "start": clip.start.isoformat(),
+                    "seconds": clip.seconds,
+                    "media_content_id": generate_media_source_id(
+                        DOMAIN, f"{self._entry_id}/sd/{clip.identifier}"
+                    ),
+                }
+                for clip in clips[offset:end]
+            ],
+        }
 
     async def async_check_sd_year(self, year):
         from .backend import BackendProtocolError, BackendUnavailable

@@ -4,6 +4,12 @@ We follow [Semantic Versioning](https://semver.org/). During initial development
 minor versions introduce features or breaking changes. Patch versions contain
 backward-compatible fixes. Breaking changes will include upgrade instructions.
 
+## 0.22.0
+
+- List SD playback clips by camera date from Home Assistant actions and
+  automations. Results include durations and media IDs and share the
+  Media browser cache. Cache-only queries never wake the camera.
+
 ## 0.21.0
 
 - Optionally limit repeated vendor motion alerts. Re-import the vendor

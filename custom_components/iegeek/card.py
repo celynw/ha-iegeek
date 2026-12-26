@@ -444,6 +444,10 @@ class DirectCard(SdCard):
     async def month(self, month):
         return await self._read(("month", month.replace(day=1)), super().month)
 
+    def cached_day(self, day):
+        """Return a fresh listing or None without starting or joining a read."""
+        return None if self._closed else self._cached(("day", day))
+
     async def day(self, day):
         return await self._read(("day", day), super().day)
 

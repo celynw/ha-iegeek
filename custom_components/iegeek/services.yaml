@@ -37,3 +37,38 @@ check_sd_year:
           min: 1
           max: 9999
           mode: box
+
+list_sd_recordings:
+  name: List SD recordings
+  description: List playback clips for one day on a standalone camera, newest first. May wake the camera. Close live view first.
+  target:
+    entity:
+      integration: iegeek
+      domain: camera
+  fields:
+    day:
+      name: Camera date
+      required: true
+      selector:
+        date: {}
+    offset:
+      name: Clips to skip
+      default: 0
+      selector:
+        number:
+          min: 0
+          mode: box
+    limit:
+      name: Maximum clips to return
+      default: 50
+      selector:
+        number:
+          min: 1
+          max: 100
+          mode: box
+    cache_only:
+      name: Cache only
+      description: Never wake the camera. A null total means no fresh listing is cached.
+      default: false
+      selector:
+        boolean: {}

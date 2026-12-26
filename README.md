@@ -170,6 +170,23 @@ enter a year and reopen the SD card. The action reports which months
 have recordings and which could not be checked. Discovered months stay
 listed until a check reports them empty or the integration reloads.
 
+For automations, run **ieGeek Local → List SD recordings** with a
+standalone camera and a date on the camera clock. Save the response
+in a variable. Each camera entity ID maps to a result with `day`,
+`total`, `clips` (newest first) and `next_offset`. Each clip includes
+`start` in camera time without a time zone, `seconds` and a Home Assistant
+`media_content_id` for video playback. Long recordings can span several
+clips. Listing shares the Media browser cache and downloads no video.
+It can wake the camera. Close live view before a new query.
+
+Enable **Cache only** to avoid waking the camera. Check `total` before
+using the list. A null total means the date is missing from the cache or
+has expired. Zero means a successful query found no clips.
+
+The default page contains up to 50 clips. Set `limit` from 1 to 100 and
+pass `next_offset` as `offset` until it is null. An empty day returns an
+empty list. New recordings can shift pages after the cache expires.
+
 Calendar queries can wake the camera. They load timestamps and durations
 in camera time. Days missing from the index load on demand. Calendar
 and current-day results are cached for one minute, earlier days for up
