@@ -24,6 +24,8 @@ async def async_setup_entry(hass, entry, async_add_entities):
             buttons.append(RefreshCloud(entry))
             if entry.runtime_data.cloud.controls:
                 buttons.extend(VendorNightVision(entry, mode) for mode in MODES)
+                if entry.runtime_data.cloud.red_blue_alarm:
+                    buttons.extend(VendorAlarmLights(entry, enabled) for enabled in (False, True))
         async_add_entities(buttons)
         return
     if command := entry.runtime_data.probe_command:
@@ -198,6 +200,26 @@ class RefreshSnapshot(ButtonEntity):
             await self._relay.refresh_snapshot()
         except (ConnectionError, TimeoutError, ValueError) as exc:
             raise HomeAssistantError(str(exc) or "No new camera frame received") from exc
+
+
+class VendorAlarmLights(ButtonEntity):
+    """The vendor may omit property 330, so expose no switch state."""
+
+    _attr_entity_category = EntityCategory.CONFIG
+    _attr_icon = "mdi:alarm-light"
+    _attr_should_poll = False
+    _attr_has_entity_name = True
+
+    def __init__(self, entry, enabled):
+        self._cloud = entry.runtime_data.cloud
+        self._enabled = enabled
+        self._attr_device_info = entry.runtime_data.device_info
+        key = "vendor_alarm_lights_on" if enabled else "vendor_alarm_lights_off"
+        self._attr_unique_id = f"{entry.unique_id}:{key}"
+        self._attr_translation_key = key
+
+    async def async_press(self):
+        await self._cloud.request_red_blue_alarm(self._enabled)
 
 
 class VendorNightVision(ButtonEntity):

@@ -21,7 +21,12 @@ _REPORT_DELAY = 10
 _LISTENER_RETRIES = (30, 120, 600)
 CODES = ("154", "156", "1007", "114", "115", "116", "140", "104", "105", "151", "106", "108", "173", "174", "224")
 # Only the deliberately supported controls may write vendor properties.
+ALARM_CODES = ("182", "183", "231", "152")
 REQUESTS = {
+    "Alarm duration": ("325", {"10 seconds": 0, "20 seconds": 1, "30 seconds": 2, "Keep on": 3}),
+    "Sound and light alarm": ("182", {"Off": 0, "On": 1}),
+    "Alarm method": ("183", {"Audio": 0, "Light": 1, "Both": 2}),
+    "Alarm tone": ("231", {"Audio 1": 1, "Audio 2": 2, "Audio 3": 3}),
     # MotionActivity uses bit 6 first, then bits 0–5. Values are codes, not minutes.
     "Alarm interval": ("178", {"30 seconds": 6, "Off": 0, "1 minute": 1,
                                "2 minutes": 2, "3 minutes": 3, "5 minutes": 4, "10 minutes": 5}),
@@ -76,7 +81,20 @@ def camera_session(client, config, email, row):
         raise ValueError
     caps = row.get("capabilities")
     lwm = caps.get("lwm") if isinstance(caps, dict) else None
-    return {"alarm_interval_mask": _interval_mask(row, caps),
+    sla = caps.get("sla") if isinstance(caps, dict) else None
+    version = row.get("capability_version")
+    # Limit requests to the app profile with method and built-in tone selection.
+    sound_light = (type(version) is int and version >= 77
+                   and type(sla) in (int, str) and str(sla) == "7")
+    rbl = caps.get("rbl") if sound_light else None
+    sdv = caps.get("sdv") if sound_light else None
+    # The app indexes the unfiltered duration array by displayed position.
+    # Only a contiguous prefix preserves that correspondence.
+    durations = int(sdv) if type(sdv) in (int, str) and str(sdv) in ("1", "3", "7", "15") else 0
+    return {"sound_light": sound_light,
+            "red_blue_alarm": type(rbl) in (int, str) and str(rbl) == "1",
+            "alarm_duration_mask": durations,
+            "alarm_interval_mask": _interval_mask(row, caps),
             "alarm_modes": type(lwm) in (int, str) and str(lwm) == "1",
             "email": email.strip(), "session": deepcopy(session),
             "token": {"token": token["token"], "t": token["t"]},
@@ -329,8 +347,21 @@ class Cloud:
     def alarm_modes(self):
         return self.controls and self.saved.get("alarm_modes") is True
 
+    @property
+    def sound_light(self):
+        return self.controls and self.saved.get("sound_light") is True
+
+    @property
+    def red_blue_alarm(self):
+        return self.sound_light and self.saved.get("red_blue_alarm") is True
+
     def setting_choices(self, name):
         code, choices = REQUESTS[name]
+        if code == "325":
+            mask = self.saved.get("alarm_duration_mask", 0) if self.sound_light else 0
+            return {label: value for label, value in choices.items() if mask & (1 << value)}
+        if code in ALARM_CODES and not self.sound_light:
+            return {}
         if code == "201" and not self.alarm_modes:
             return {}
         if code == "178":
@@ -341,6 +372,10 @@ class Cloud:
     @property
     def status_codes(self):
         codes = (*CODES, "201") if self.alarm_modes else CODES
+        if self.sound_light:
+            codes = (*codes, *ALARM_CODES)
+        if self.setting_choices("Alarm duration"):
+            codes = (*codes, "325")
         return (*codes, "178") if self.setting_choices("Alarm interval") else codes
 
     def fetch_status(self):
@@ -436,6 +471,12 @@ class Cloud:
         if not ok:
             raise HomeAssistantError("The vendor did not confirm the request.")
 
+    async def request_red_blue_alarm(self, enabled):
+        async with self.lock:
+            if not self.red_blue_alarm or type(enabled) is not bool:
+                raise HomeAssistantError("Red and blue alarm lights are unavailable")
+            await self._send_setting({"330": int(enabled)})
+
     async def request_night_vision(self, mode):
         from .backend.night_vision import MODES
 
@@ -460,11 +501,22 @@ class Cloud:
             params = {code: choices[option]}
             if code == "105":
                 params["104"] = 0
-            await self._send_setting(params)
-            try:
-                await self.read()
-            except Exception as error:
-                self.read_failed(error)
+            await self._send_and_refresh(params)
+
+    async def request_alarm_volume(self, value):
+        async with self.lock:
+            if not self.sound_light:
+                raise HomeAssistantError("Alarm volume is unavailable for this camera")
+            if type(value) not in (int, float) or not 0 <= value <= 100 or int(value) != value:
+                raise HomeAssistantError("Choose a whole alarm volume from 0 to 100")
+            await self._send_and_refresh({"152": int(value)})
+
+    async def _send_and_refresh(self, params):
+        await self._send_setting(params)
+        try:
+            await self.read()
+        except Exception as error:
+            self.read_failed(error)
 
     async def close(self):
         self.closed = True

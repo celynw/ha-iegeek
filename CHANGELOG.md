@@ -4,6 +4,14 @@ We follow [Semantic Versioning](https://semver.org/). During initial development
 minor versions introduce features or breaking changes. Patch versions contain
 backward-compatible fixes. Breaking changes will include upgrade instructions.
 
+## 0.25.0
+
+- Add opt-in vendor requests for the sound and light alarm, method,
+  built-in tone, volume, duration and flashing lights where supported.
+  Enabling the alarm can trigger loud sound
+  or flashing light on motion. Existing sessions need a fresh owner
+  sign-in to discover support.
+
 ## 0.24.0
 
 - Request a camera alarm interval with vendor controls enabled. Choices

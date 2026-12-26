@@ -30,6 +30,8 @@ def standalone_platforms(entry):
             platforms.extend((Platform.EVENT, Platform.CALENDAR))
         if entry.runtime_data.cloud.controls:
             platforms.append(Platform.SELECT)
+            if entry.runtime_data.cloud.sound_light:
+                platforms.append(Platform.NUMBER)
     return platforms
 
 

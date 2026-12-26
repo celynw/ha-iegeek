@@ -269,8 +269,9 @@ async def test_optional_vendor(hass, monkeypatch, hass_client):
     client._format_sn.return_value = "serial"
     client._get_owned_devices.return_value = [dict(serial_number="123456789", device_id=12, host_key="media-key")]
     client._get_owned_devices.return_value[0].update(
-        capability_version=91, capabilities={"lwm": 1, "lwm3": 15, "afq": 53})
-    client.get_device_config.return_value = {"iot": {"178": 0, "201": 2, "154": 27, "156": 2, "1007": 98, "114": 1, "105": 5,
+        capability_version=91, capabilities={"lwm": 1, "lwm3": 15, "afq": 53, "sla": 7, "rbl": 1, "sdv": 7})
+    client.get_device_config.return_value = {"iot": {"182": 0, "183": 0, "152": 70, "231": 1,
+        "178": 0, "201": 2, "154": 27, "156": 2, "1007": 98, "114": 1, "105": 5,
         "115": "57.915G", "116": "57.914G"}}
     client.set_device_config.return_value = True
     monkeypatch.setattr(cloud, "account", lambda *args: client)
@@ -312,6 +313,12 @@ async def test_optional_vendor(hass, monkeypatch, hass_client):
     assert device_id
     def lookup(suffix):
         return hass.states.get(next(e.entity_id for e in ids if e.unique_id.endswith(suffix)))
+    assert lookup(":vendor_request_182").state == "Off"
+    assert lookup(":vendor_request_183").state == "Audio"
+    assert lookup(":vendor_request_231").state == "Audio 1"
+    volume = lookup(":vendor_request_152")
+    assert float(volume.state) == 70
+    assert set(cloud.ALARM_CODES) <= set(client.get_device_config.call_args.args[1])
     interval = lookup(":vendor_request_178")
     assert interval.state == "Off"
     assert interval.attributes["options"] == ["Off", "2 minutes", "5 minutes", "10 minutes"]
@@ -559,8 +566,50 @@ async def test_optional_vendor(hass, monkeypatch, hass_client):
         client.set_device_config.assert_called_with("123456789", {"178": code}, False)
         assert lookup(":vendor_request_178").state == "5 minutes"
     assert client.set_device_config.call_count == before + 4
+    assert lookup(":vendor_request_152").state == "unknown"
+    client.get_device_config.return_value["iot"].update({"152": "70", "182": 0, "183": 0, "231": 1})
+    before = client.set_device_config.call_count
+    for prop, labels in (("183", ["Audio", "Light", "Both"]), ("231", ["Audio 1", "Audio 2", "Audio 3"]),
+                          ("182", ["Off", "On"])):
+        for value, option in enumerate(labels, start=int(prop == "231")):
+            await hass.services.async_call("select", "select_option", {
+                "entity_id": lookup(":vendor_request_" + prop).entity_id, "option": option}, blocking=True)
+            client.set_device_config.assert_called_with("123456789", {prop: value}, False)
+    assert lookup(":vendor_request_182").state == "Off"
+    for value in (0, 42, 100):
+        await hass.services.async_call("number", "set_value", {
+            "entity_id": volume.entity_id, "value": value}, blocking=True)
+        client.set_device_config.assert_called_with("123456789", {"152": value}, False)
+        assert float(lookup(":vendor_request_152").state) == 70
+    for value in (-1, 101, 0.5, True):
+        with pytest.raises(HomeAssistantError):
+            await resumed.request_alarm_volume(value)
+    assert client.set_device_config.call_count == before + 11
+    duration = lookup(":vendor_request_325")
+    assert duration.attributes["options"] == ["10 seconds", "20 seconds", "30 seconds"]
+    await hass.services.async_call("select", "select_option", {
+        "entity_id": duration.entity_id, "option": "20 seconds"}, blocking=True)
+    client.set_device_config.assert_called_with("123456789", {"325": 1}, False)
+    with pytest.raises(HomeAssistantError):
+        await resumed.request("Alarm duration", "Keep on")
+    reads = client.get_device_config.call_count
+    for key, value in (("on", 1), ("off", 0)):
+        await hass.services.async_call("button", "press", {
+            "entity_id": lookup(":vendor_alarm_lights_" + key).entity_id}, blocking=True)
+        client.set_device_config.assert_called_with("123456789", {"330": value}, False)
+    assert client.get_device_config.call_count == reads
+    assert all(not {"125", "209", "230", "232", "330"}.intersection(call.args[1])
+               for call in client.get_device_config.call_args_list)
     resumed.motion("pir")
     assert resumed.motion_history[-1][2] == saved[-1][2] + 1
+    count = client.set_device_config.call_count
+    await options(vendor=True, motion_push=True, vendor_controls=False)
+    assert resumed.closed and not resumed.listeners
+    assert hass.states.get(volume.entity_id) is None or hass.states.is_state(volume.entity_id, "unavailable")
+    assert not set(cloud.ALARM_CODES).intersection(client.get_device_config.call_args.args[1])
+    await options(vendor=True, motion_push=True, vendor_controls=True)
+    assert float(hass.states.get(volume.entity_id).state) == 70
+    assert client.set_device_config.call_count == count
     await manager.async_remove(entry.entry_id)
     await hass.async_block_till_done()
     assert await cloud.motion_store(hass, entry.entry_id).async_load() is None
@@ -1082,6 +1131,11 @@ async def test_interval_legacy_and_partial_profiles(hass):
     state = Cloud(hass, SimpleNamespace(options={"vendor_controls": True},
                                         data={"vendor_session": {"alarm_modes": True}}))
     state.client = Mock()
+    assert not state.sound_light and not set(("152", "182", "183", "231")).intersection(state.status_codes)
+    with pytest.raises(HomeAssistantError):
+        await state.request_alarm_volume(50)
+    with pytest.raises(HomeAssistantError):
+        await state.request("Sound and light alarm", "On")
     assert not state.setting_choices("Alarm interval")
     assert "178" not in state.status_codes
     with pytest.raises(HomeAssistantError, match="unavailable"):
@@ -1090,3 +1144,22 @@ async def test_interval_legacy_and_partial_profiles(hass):
     state.saved["alarm_interval_mask"] = 75
     assert list(state.setting_choices("Alarm interval")) == ["30 seconds", "Off", "1 minute", "3 minutes"]
     assert "178" in state.status_codes
+
+
+@pytest.mark.parametrize("version,sla,sdv,supported,duration", [
+    (76, 7, 7, False, 0), (77, "7", "15", True, 15), (91, True, 7, False, 0),
+    (91, 3, 7, False, 0), (91, 7, 5, True, 0), (91, 7, None, True, 0),
+])
+async def test_alarm_capabilities(version, sla, sdv, supported, duration):
+    from unittest.mock import Mock
+    from custom_components.iegeek.cloud import camera_session
+
+    client = Mock(session_data={"userID": 34}, _device_tokens={"camera": {"token": "test", "t": "1"}})
+    client._format_sn.return_value = "camera"
+    config = {"device": {"snNum": "camera", "deviceID": 12},
+              "profile": {"extra_params": {"clientid": 34}}}
+    saved = camera_session(client, config, "fixture", {
+        "capability_version": version, "capabilities": {"sla": sla, "sdv": sdv}})
+    assert saved["sound_light"] is supported
+    assert not saved["red_blue_alarm"]
+    assert saved["alarm_duration_mask"] == duration

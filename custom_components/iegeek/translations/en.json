@@ -27,7 +27,7 @@
           "vendor": "Enter both login fields to connect or renew. Leave both blank to keep your current session. Turning this off also disables motion events, notifications and setting requests. Sign-in may log out the app. Status refreshes at setup, on request and after motion or live video when the last attempt is at least an hour old.",
           "motion_push": "Keeps a vendor connection open for this camera. Use one camera per owner account for push.",
           "motion_alerts": "Requires vendor motion events.",
-          "vendor_controls": "Requires vendor status. Requests can change settings, activate night lighting or affect SD recording."
+          "vendor_controls": "Requires vendor status. Requests can arm a loud alarm or flashing light, activate night lighting or affect SD recording."
         }
       }
     },
@@ -204,6 +204,12 @@
       },
       "intelligent_vision": {
         "name": "Request Intelligent Vision"
+      },
+      "vendor_alarm_lights_on": {
+        "name": "Request red and blue flashing alarm lights on (vendor)"
+      },
+      "vendor_alarm_lights_off": {
+        "name": "Request red and blue flashing alarm lights off (vendor)"
       },
       "vendor_intelligent_vision": {
         "name": "Request Intelligent Vision (vendor)"

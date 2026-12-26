@@ -286,6 +286,21 @@ remove the session from the entry. This does not erase earlier backups.
   Turning recording off can prevent new recordings. The controls show
   the vendor's reported settings. A successful request does not establish
   persistence or confirm recording on the card.
+- **Sound and light alarm** requests On or Off for the camera alarm.
+  **On can arm a loud siren or flashing light on motion.** Check the
+  reported method and volume first. The supported profile also offers
+  **Audio**, **Light** or **Both**, three built-in tones and a whole-number
+  volume from 0 to 100. These are vendor requests. Each changes one setting
+  and requests a status refresh. Selecting a tone, method or volume sends
+  no master switch command. There is no preview or immediate siren button.
+  Some profiles also advertise alarm duration. This is separate from SD
+  recording length. **Keep on** may prolong sound or flashing. Physical output and
+  persistence remain unverified. Sessions saved before 0.25.0 need a fresh
+  owner sign-in to discover this profile. Saving interrupts playback.
+- On supported cameras the **red and blue flashing alarm lights** buttons
+  request On or Off separately from the alarm master. The app describes
+  alternating flashes on detection. A press sends one vendor request
+  without a status query. Button timestamps cannot confirm the light state.
 - **Request Alarm interval (vendor)** offers the intervals advertised by
   the camera at owner sign-in. Sessions saved before 0.24.0 need a fresh
   sign-in to discover these choices. Saving credentials interrupts playback.
