@@ -906,3 +906,86 @@ async def test_setup_qr_admin_form(hass, hass_client, monkeypatch):
     async with client.delete(url) as response:
         assert response.status == 200
     assert not hass.config_entries.async_entries("iegeek")
+
+
+@pytest.mark.parametrize("recovery", ["login", "refresh", "disable"])
+async def test_optional_reauth_keeps_media_loaded(hass, monkeypatch, recovery):
+    from unittest.mock import Mock
+    from cloudedge.client import AuthenticationError
+    from homeassistant.exceptions import HomeAssistantError
+    from homeassistant.helpers import issue_registry
+    from pytest_homeassistant_custom_component.common import MockConfigEntry
+    from custom_components.iegeek import cloud
+
+    manager = hass.config_entries
+    settings = dict(bind_ip="192.0.2.10", camera_ip="192.0.2.11",
+                    identity=dict(serial_number="123456789", device_id=12,
+                                  host_key="media-key", owner_user_id=34))
+    email = "@".join(("account", "example.invalid"))
+    saved = dict(session={"userID": 34, "userToken": "old", "apiServer": "fixture",
+                          "openapiServer": "fixture"}, email=email, serial="123456789",
+                 device="12", token={"token": "old", "t": "1"})
+    entry = MockConfigEntry(domain="iegeek", unique_id="camera:fixture",
+                            data={"vendor_live": settings, "vendor_session": saved},
+                            options={"vendor": True, "playback": "webrtc"})
+    entry.add_to_hass(hass)
+    client = Mock(_state_lock=RLock(), _device_tokens={})
+    client._format_sn.return_value = "fixture"
+    client.get_device_config.side_effect = AuthenticationError("private", details={"error_code": "1023"})
+    monkeypatch.setattr(cloud, "account", lambda *args: client)
+    assert await manager.async_setup(entry.entry_id)
+    await hass.async_block_till_done(wait_background_tasks=True)
+    relay = entry.runtime_data
+    assert entry.state == config_entries.ConfigEntryState.LOADED
+    assert relay.cloud.status == "reconnect_required" and not relay.closed
+    assert not relay.feeds and not relay.sd_card._pending
+    relay.cloud.next_read = 0
+    relay.cloud.activity()
+    assert relay.cloud.cancel_pending is None
+    with pytest.raises(HomeAssistantError, match="Reconnect"):
+        await relay.cloud.request("SD recording length", "10 seconds")
+    client.set_device_config.assert_not_called()
+    def active():
+        return list(entry.async_get_active_flows(hass, {config_entries.SOURCE_REAUTH}))
+    prompt, = active()
+    assert prompt["step_id"] == "reauth_confirm"
+    issue = "config_entry_reauth_iegeek_" + entry.entry_id
+    issues = issue_registry.async_get(hass)
+    assert issues.async_get_issue("homeassistant", issue)
+    with pytest.raises(HomeAssistantError):
+        await relay.cloud.refresh()
+    await hass.async_block_till_done()
+    assert active() == [prompt] and entry.runtime_data is relay
+    client.get_device_config.side_effect = None
+    client.get_device_config.return_value = {"iot": {"154": 47}}
+    if recovery == "refresh":
+        await relay.cloud.refresh()
+        assert entry.runtime_data is relay and relay.cloud.status == "ready"
+    elif recovery == "disable":
+        options = await manager.options.async_init(entry.entry_id)
+        await manager.options.async_configure(options["flow_id"], {"vendor": False, "playback": "webrtc"})
+        await hass.async_block_till_done()
+        assert "vendor_session" not in entry.data and entry.runtime_data.cloud is None
+    else:
+        credentials = {"email": email, "password": "fixture-password"}
+        client._get_owned_devices.return_value = [dict(serial_number="123456789", device_id=12, host_key="media-key")]
+        def login():
+            client.session_data = dict(saved["session"], userToken="new", userID=35)
+            return True
+        client.authenticate.side_effect = login
+        failed = await manager.flow.async_configure(prompt["flow_id"], credentials)
+        assert failed["errors"] == {"base": "reauth_failed"}
+        assert "fixture-password" not in repr(failed)
+        assert entry.data["vendor_session"] == saved and entry.runtime_data is relay
+        client.authenticate.side_effect = None
+        client.session_data = dict(saved["session"], userToken="new")
+        client._device_tokens["fixture"] = {"token": "new", "t": "2"}
+        result = await manager.flow.async_configure(prompt["flow_id"], credentials)
+        assert result["reason"] == "reauth_successful"
+        await hass.async_block_till_done(wait_background_tasks=True)
+        assert entry.data["vendor_session"]["session"]["userToken"] == "new"
+        assert "fixture-password" not in repr((entry.data, entry.options))
+        assert entry.runtime_data.cloud.status == "ready"
+    assert entry.data["vendor_live"] == settings and entry.options["playback"] == "webrtc"
+    assert not active() and not issues.async_get_issue("homeassistant", issue)
+    assert await manager.async_unload(entry.entry_id)

@@ -6,6 +6,7 @@ from copy import deepcopy
 from datetime import UTC, datetime
 import logging
 
+from homeassistant.config_entries import SOURCE_REAUTH
 from homeassistant.core import callback
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.event import async_call_later
@@ -92,6 +93,13 @@ def restore(saved):
     return client
 
 
+def _session_rejected(error):
+    from cloudedge.client import AuthenticationError, SESSION_INVALID_RESULT_CODES
+
+    return (isinstance(error, AuthenticationError)
+            and str(error.details.get("error_code")) in SESSION_INVALID_RESULT_CODES)
+
+
 def motion_store(hass, entry_id):
     return Store(hass, 1, f"{DOMAIN}.{entry_id}.vendor_motion", private=True, atomic_writes=True)
 
@@ -130,7 +138,8 @@ class Cloud:
     @callback
     def activity(self):
         """Allow time for a wake report to reach the vendor cache."""
-        if (self.closed or self.client is None or self.cancel_pending is not None
+        if (self.closed or self.status == "reconnect_required" or self.client is None
+                or self.cancel_pending is not None
                 or self.lock.locked() or self.hass.loop.time() < self.next_read):
             return
         self.cancel_pending = async_call_later(self.hass, _REPORT_DELAY, self._due)
@@ -144,11 +153,19 @@ class Cloud:
             )
 
     def read_failed(self, error):
-        from cloudedge.client import AuthenticationError, SESSION_INVALID_RESULT_CODES
-
-        rejected = (isinstance(error, AuthenticationError)
-                    and str(error.details.get("error_code")) in SESSION_INVALID_RESULT_CODES)
+        rejected = _session_rejected(error)
         self.status = "reconnect_required" if rejected else "refresh_failed"
+        if rejected and not self.closed:
+            if self.cancel_pending:
+                self.cancel_pending()
+                self.cancel_pending = None
+            if self.cancel_retry:
+                self.cancel_retry()
+                self.cancel_retry = None
+            if (self.hass.config_entries.async_get_entry(self.entry.entry_id) is self.entry
+                    and self.entry.data.get("vendor_session") == self.saved):
+                # Only the optional account failed. Keep the camera entry loaded.
+                self.entry.async_start_reauth(self.hass)
         self.notify()
 
     async def _refresh_after_activity(self):
@@ -243,15 +260,19 @@ class Cloud:
 
     async def ensure_listener(self, attempt=0):
         """Called under the session lock. The running MQTT loop owns reconnects."""
-        if self.closed or not self.push or not self.client or self.listener is not None:
+        if (self.closed or not self.push or not self.client or self.listener is not None
+                or self.status == "reconnect_required"):
             return
         if self.cancel_retry:
             self.cancel_retry()
             self.cancel_retry = None
         try:
             await self.hass.async_add_executor_job(self.start_listener)
-        except Exception:
+        except Exception as error:
             if self.closed:
+                return
+            if _session_rejected(error):
+                self.read_failed(error)
                 return
             if attempt == len(_LISTENER_RETRIES):
                 _LOGGER.warning("Motion listener could not start. Refresh vendor status to retry")
@@ -337,6 +358,10 @@ class Cloud:
                 capacity = values.get(code)
                 if isinstance(capacity, str) and len(capacity) <= 14:
                     parsed[code] = capacity
+        if not self.closed and self.entry.data.get("vendor_session") == self.saved:
+            for flow in self.entry.async_get_active_flows(self.hass, {SOURCE_REAUTH}):
+                if flow_id := flow.get("flow_id"):
+                    self.hass.config_entries.flow.async_abort(flow_id)
         self.values = parsed
         self.observed = datetime.now(UTC)
         self.status = "ready"
@@ -359,12 +384,16 @@ class Cloud:
             await self.ensure_listener()
 
     async def _send_setting(self, params):
+        if self.status == "reconnect_required":
+            raise HomeAssistantError("Reconnect the vendor account before changing settings")
         if self.closed or not self.controls or self.client is None:
             raise HomeAssistantError("Camera setting requests are unavailable")
         try:
             ok = await self.hass.async_add_executor_job(
                 self.client.set_device_config, self.saved["serial"], params, False)
-        except Exception:
+        except Exception as error:
+            if _session_rejected(error):
+                self.read_failed(error)
             ok = False
         if not ok:
             raise HomeAssistantError("The vendor did not confirm the request.")

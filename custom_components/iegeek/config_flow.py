@@ -44,6 +44,33 @@ class IeGeekConfigFlow(OwnerSetup, ConfigFlow, domain=DOMAIN):
             data["vendor_session"] = session
         return self.async_create_entry(title="ieGeek live (vendor signaling)", data=data)
 
+    async def async_step_reauth(self, entry_data):
+        self._rejected_session = entry_data.get("vendor_session")
+        return await self.async_step_reauth_confirm()
+
+    async def async_step_reauth_confirm(self, user_input=None):
+        from .cloud import authorize
+
+        entry = self._get_reauth_entry()
+        if not self._rejected_session or entry.data.get("vendor_session") != self._rejected_session:
+            return self.async_abort(reason="session_changed")
+        errors = {}
+        if user_input is not None:
+            try:
+                saved = await self.hass.async_add_executor_job(
+                    authorize, entry.data["vendor_live"], user_input["email"].strip(), user_input["password"])
+            except Exception:
+                errors["base"] = "reauth_failed"
+            else:
+                if entry.data.get("vendor_session") != self._rejected_session:
+                    return self.async_abort(reason="session_changed")
+                return self.async_update_reload_and_abort(entry, data_updates={"vendor_session": saved})
+        return self.async_show_form(step_id="reauth_confirm", errors=errors, data_schema=vol.Schema({
+            vol.Required("email"): str,
+            vol.Required("password"): selector.TextSelector(
+                selector.TextSelectorConfig(type=selector.TextSelectorType.PASSWORD)),
+        }))
+
     async def async_step_reconfigure(self, user_input=None):
         """Correct LAN addresses without replacing the paired identity."""
         entry = self._get_reconfigure_entry()

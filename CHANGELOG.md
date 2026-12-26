@@ -4,6 +4,11 @@ We follow [Semantic Versioning](https://semver.org/). During initial development
 minor versions introduce features or breaking changes. Patch versions contain
 backward-compatible fixes. Breaking changes will include upgrade instructions.
 
+## 0.20.0
+
+- Offer a Home Assistant repair when the vendor explicitly rejects a
+  saved session. Keep media available while waiting for the owner.
+
 ## 0.19.0
 
 - Enable the Human Alarm Area card and actions on standalone cameras

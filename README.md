@@ -243,7 +243,11 @@ remove the session from the entry. This does not erase earlier backups.
   freshness. Unchanged sensors and settings no longer report again on
   each read or motion connection change.
   If **Vendor status** shows `reconnect_required`, the vendor rejected the
-  saved session. Reconnect the optional vendor account in **Configure**.
+  saved session. Open **Settings → Repairs** and sign in with the same
+  owner account, or reconnect in **Configure**. Video and SD access remain
+  available while the repair is pending. Saving credentials reloads the
+  camera and interrupts playback. A successful manual status refresh
+  clears a stale prompt. You can also disable vendor status in Configure.
   For `refresh_failed`, check connectivity and try **Refresh vendor status**.
 - **Receive vendor motion events** keeps an encrypted MQTT connection open
   for PIR and motion reports. Enable Home Assistant notifications or use
