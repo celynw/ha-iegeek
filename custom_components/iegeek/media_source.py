@@ -101,6 +101,21 @@ class IeGeekMediaSource(MediaSource):
         if (entry and "vendor_live" in entry.data
                 and (path == "indexed" or path.partition("/")[0] == "pir")):
             raise BrowseError("Local wake history is unavailable")
+        if path == "cached" or path.startswith("cached/"):
+            card = _sd_card(self.hass, entry_id)
+            if card is None or "vendor_live" not in entry.data:
+                raise BrowseError("Cached recordings are unavailable")
+            videos = [
+                _video(f"{entry_id}/cached/{key}",
+                       f"{clip.start:%Y-%m-%d %H:%M:%S} · {clip.seconds}s")
+                for key, clip in card.cached_recordings()
+            ]
+            if path == "cached":
+                return _directory(item.identifier, "Cached SD recordings", videos)
+            for video in videos:
+                if video.identifier == item.identifier:
+                    return video
+            raise BrowseError("This recording is no longer cached")
         if path == "pir" or path.startswith("pir/"):
             return await self._browse_pir(entry_id, path.partition("/")[2])
         if path == "indexed":
@@ -123,6 +138,10 @@ class IeGeekMediaSource(MediaSource):
             if "vendor_live" in entry.data:
                 label = "SD card" if len(entries) == 1 else f"SD card · {entry.title}"
                 sd_folders.append(_directory(f"{entry.entry_id}/sd", label))
+                if entry.runtime_data.sd_card.cached_recordings():
+                    suffix = f" · {entry.title}" if len(entries) > 1 else ""
+                    sd_folders.append(_directory(f"{entry.entry_id}/cached",
+                                                 "Cached SD recordings" + suffix))
                 continue
             runtime = entry.runtime_data
             try:
@@ -268,6 +287,13 @@ class IeGeekMediaSource(MediaSource):
 
     async def async_resolve_media(self, item):
         entry_id, _, recording = (item.identifier or "").partition("/")
+        if recording.startswith("cached/"):
+            card = _sd_card(self.hass, entry_id)
+            entry = self.hass.config_entries.async_get_entry(entry_id)
+            key = recording.removeprefix("cached/")
+            if card is None or "vendor_live" not in entry.data or not card.saved(key):
+                raise Unresolvable("This recording is no longer cached. Open SD card to load it again.")
+            return PlayMedia(SD_CLIP_URL.format(entry_id=entry_id, recording=f"cached-{key}"), MIME_TYPE)
         if recording.startswith("sd/"):
             card = _sd_card(self.hass, entry_id)
             if card is not None:

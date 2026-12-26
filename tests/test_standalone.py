@@ -206,6 +206,12 @@ async def check_player(hass, hass_client, hass_ws_client, settings, before_play=
                     assert response.status == 200
                     await response.read()
                 assert execute.await_args.args[0].clip.start.minute == 0
+                root = await source.async_browse_media(Mock(identifier=None))
+                assert [item.title for item in root.children] == ["SD card", "Cached SD recordings"]
+                local_folder = root.children[1]
+                copies = await source.async_browse_media(local_folder)
+                evicted = copies.children[0]
+                old_url = (await source.async_resolve_media(evicted)).url
                 # Fill the four slots, seek in the first clip, then open a fifth.
                 for minute in (2, 3, 4):
                     if minute == 4:
@@ -220,6 +226,8 @@ async def check_player(hass, hass_client, hass_ws_client, settings, before_play=
                 async with client.get(later.url, headers={"Range": "bytes=-32"}) as seek:
                     assert seek.status == 206
                     assert await seek.read() == video[-32:]
+                async with client.get(old_url) as response:
+                    assert response.status == 404
                 assert execute.await_count == 5
             def count():
                 with av.open(io.BytesIO(video)) as container:
@@ -241,6 +249,21 @@ async def check_player(hass, hass_client, hass_ws_client, settings, before_play=
             feed = object()
             entry.runtime_data.feeds.add(feed)
             try:
+                card._calendar.clear()
+                with patch.object(card, "execute", AsyncMock()) as unused:
+                    copies = await source.async_browse_media(local_folder)
+                    assert len(copies.children) == 4
+                    latest = copies.children[0]
+                    assert latest.title.startswith("2026-12-01 12:01:00")
+                    assert (await source.async_browse_media(latest)).title == latest.title
+                    local = await resolve_sd(latest)
+                    assert local["success"]
+                    url = (await source.async_resolve_media(latest)).url
+                    async with client.get(url, headers={"Range": "bytes=0-31"}) as replay:
+                        assert replay.status == 206 and await replay.read() == video[:32]
+                    expired = await resolve_sd(evicted)
+                    assert not expired["success"] and "no longer cached" in expired["error"]["message"]
+                    unused.assert_not_awaited()
                 async with client.get(prior.url) as conflict:
                     assert conflict.status == 503
                     assert "Close live view" in await conflict.text()

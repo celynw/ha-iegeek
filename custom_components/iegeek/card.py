@@ -371,7 +371,18 @@ class DirectCard(SdCard):
             self._tickets.popitem(last=False)
         return token
 
+    def cached_recordings(self):
+        """List only fully prepared files, most recently played first."""
+        return [(path.stem, clip) for clip, path in reversed(self._clips.items())]
+
     async def playback_file(self, token):
+        if token.startswith("cached-"):
+            # An evicted local copy must never turn into a camera request.
+            for clip, path in self._clips.items():
+                if path.stem == token[7:]:
+                    self._clips.move_to_end(clip)
+                    return path
+            return None
         if (clip := self._tickets.get(token)) is None:
             return None
         self._tickets.move_to_end(token)
