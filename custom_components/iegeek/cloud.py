@@ -22,6 +22,7 @@ _LISTENER_RETRIES = (30, 120, 600)
 CODES = ("154", "156", "1007", "114", "115", "116", "140", "104", "105", "151", "106", "108", "173", "174", "224")
 # Only the deliberately supported controls may write vendor properties.
 REQUESTS = {
+    "Alarm work mode": ("201", {"Power Saving": 0, "Performance": 1, "Custom": 2}),
     "PIR sensitivity": ("151", {str(n): n for n in range(1, 11)}),
     "SD recording length": ("105", {"10 seconds": 5, "20 seconds": 3}),
     "SD recording": ("140", {"Off": 0, "On": 1}),
@@ -50,7 +51,7 @@ def account(email, password):
     return client
 
 
-def camera_session(client, config, email):
+def camera_session(client, config, email, row):
     """Snapshot only the selected owner's session and this camera's token."""
     device = config["device"]
     serial = device["snNum"]
@@ -60,7 +61,10 @@ def camera_session(client, config, email):
     token = client._device_tokens[client._format_sn(serial)]
     if not token.get("token") or not token.get("t"):
         raise ValueError
-    return {"email": email.strip(), "session": deepcopy(session),
+    caps = row.get("capabilities")
+    lwm = caps.get("lwm") if isinstance(caps, dict) else None
+    return {"alarm_modes": type(lwm) in (int, str) and str(lwm) == "1",
+            "email": email.strip(), "session": deepcopy(session),
             "token": {"token": token["token"], "t": token["t"]},
             "serial": serial, "device": str(device["deviceID"])}
 
@@ -75,11 +79,12 @@ def authorize(settings, email, password):
         if not client.authenticate():
             raise ValueError
         rows = client._get_owned_devices(enhance=False)
-        if not any(str(row.get("serial_number")) == serial
-                   and str(row.get("device_id")) == str(device["deviceID"])
-                   and row.get("host_key") == device["hostKey"] for row in rows):
-            raise ValueError
-        return camera_session(client, config, email)
+        for row in rows:
+            if (str(row.get("serial_number")) == serial
+                    and str(row.get("device_id")) == str(device["deviceID"])
+                    and row.get("host_key") == device["hostKey"]):
+                return camera_session(client, config, email, row)
+        raise ValueError
     finally:
         client._session.close()
 
@@ -306,12 +311,20 @@ class Cloud:
                 self.read_failed(error)
             await self.ensure_listener()
 
+    @property
+    def alarm_modes(self):
+        return self.controls and self.saved.get("alarm_modes") is True
+
+    @property
+    def status_codes(self):
+        return (*CODES, "201") if self.alarm_modes else CODES
+
     def fetch_status(self):
         """Snapshot only the configured device and its platform credentials."""
         client = self.client
         serial = self.saved["serial"]
         with client._state_lock:
-            raw = client.get_device_config(serial, list(CODES))
+            raw = client.get_device_config(serial, list(self.status_codes))
             token = client._device_tokens.get(client._format_sn(serial))
             session = client.session_data
             if (not token or not token.get("token") or not token.get("t")
@@ -337,8 +350,9 @@ class Cloud:
         values = raw.get("iot")
         if not isinstance(values, dict):
             raise ValueError
+        codes = self.status_codes
         parsed = {k: int(v) for k, v in values.items()
-                  if k in CODES and k not in ("115", "116") and type(v) in (str, int) and str(v).isascii()
+                  if k in codes and k not in ("115", "116") and type(v) in (str, int) and str(v).isascii()
                   and str(v).isdigit() and len(str(v)) <= 3}
         if not parsed:
             raise ValueError
@@ -419,6 +433,8 @@ class Cloud:
         if code == "105":
             params["104"] = 0
         async with self.lock:
+            if code == "201" and not self.alarm_modes:
+                raise HomeAssistantError("Alarm work mode is unavailable for this camera")
             await self._send_setting(params)
             try:
                 await self.read()

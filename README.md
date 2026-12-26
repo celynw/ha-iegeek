@@ -286,6 +286,16 @@ remove the session from the entry. This does not erase earlier backups.
   Turning recording off can prevent new recordings. The controls show
   the vendor's reported settings. A successful request does not establish
   persistence or confirm recording on the card.
+- **Request Alarm work mode (vendor)** appears with setting requests
+  enabled when the owner login reports the supported three-mode profile.
+  Sessions saved before 0.23.0 need a new owner sign-in to learn this
+  capability. Saving credentials interrupts playback. The app describes
+  **Power Saving** as limiting clips to ten seconds, **Performance** as
+  extending recording and using more battery, and **Custom** as allowing
+  manual detection, duration and alarm interval choices. Changing modes
+  may override recording and detection preferences. The selection follows
+  vendor status. Actual recording and battery effects remain unverified.
+  This control does not request continuous recording.
 - With setting requests enabled, the camera device also has three
   night-vision buttons. **Request Intelligent Vision** can use white
   light on motion. **Request Full Color with night light** may keep a

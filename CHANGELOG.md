@@ -4,6 +4,12 @@ We follow [Semantic Versioning](https://semver.org/). During initial development
 minor versions introduce features or breaking changes. Patch versions contain
 backward-compatible fixes. Breaking changes will include upgrade instructions.
 
+## 0.23.0
+
+- Add opt-in vendor alarm work mode requests for cameras advertising the
+  three-mode profile. Existing sessions need a fresh owner sign-in to
+  discover support. Changing mode may affect recording and detection.
+
 ## 0.22.0
 
 - List SD playback clips by camera date from Home Assistant actions and

@@ -15,7 +15,10 @@ MODES = {"snapshot_only": 0, "ten_seconds": 10, "twenty_seconds": 20}
 
 async def async_setup_entry(hass, entry, async_add_entities):
     if "vendor_live" in entry.data:
-        async_add_entities([CloudSetting(entry, name) for name in REQUESTS])
+        async_add_entities([
+            CloudSetting(entry, name) for name, (code, _) in REQUESTS.items()
+            if code != "201" or entry.runtime_data.cloud.alarm_modes
+        ])
         return
     if entry.runtime_data.probe_command:
         async_add_entities([NasRecording(entry, "nas_recording")])

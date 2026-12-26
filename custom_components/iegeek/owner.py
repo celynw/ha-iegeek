@@ -218,7 +218,7 @@ def owner_choices(form, setup_session=None):
             session = None
             if form.get("keep_status"):
                 try:
-                    session = camera_session(client, config, form["email"])
+                    session = camera_session(client, config, form["email"], device)
                 except (KeyError, TypeError, ValueError):
                     pass
             choices[key] = (f"{name} · Serial ending {str(serial)[-4:]}", settings, config, session)
