@@ -4,6 +4,11 @@ We follow [Semantic Versioning](https://semver.org/). During initial development
 minor versions introduce features or breaking changes. Patch versions contain
 backward-compatible fixes. Breaking changes will include upgrade instructions.
 
+## 0.21.0
+
+- Optionally limit repeated vendor motion alerts. Re-import the vendor
+  motion blueprint to choose a minimum interval. The default remains zero.
+
 ## 0.20.0
 
 - Offer three night-vision request buttons with vendor setting controls

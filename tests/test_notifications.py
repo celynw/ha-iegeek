@@ -119,12 +119,14 @@ async def verify_live_notification(hass, live, clip):
     await asyncio.sleep(10)
 
 
-async def test_vendor_alerts(hass):
+async def test_vendor_alerts(hass, freezer):
     path = "blueprints/automation/iegeek/vendor_motion.yaml"
     target = Path(hass.config.path(path))
     target.parent.mkdir(parents=True, exist_ok=True)
     shutil.copy(Path(__file__).resolve().parents[1] / path, target)
     entity = "event.vendor_motion"
+    limited = []
+    hass.bus.async_listen("limited_alert", lambda event: limited.append(event.data))
     hass.states.async_set(entity, "unknown")
     alerts = []
     hass.bus.async_listen("test_vendor_alert", lambda event: alerts.append(event.data))
@@ -136,6 +138,11 @@ async def test_vendor_alerts(hass):
             "event": "test_vendor_alert",
             "event_data": {"message": "{{ alert_message }}", "title": "{{ alert_title }}"},
         }]}},
+    }, {
+        "alias": "Limited alert", "use_blueprint": {"path": "iegeek/vendor_motion.yaml",
+        "input": {"motion": entity, "cooldown_seconds": 60, "conditions": [
+            {"condition": "state", "entity_id": "schedule.alerts", "state": "on"},
+        ], "delivery": [{"event": "limited_alert"}]}},
     }]})
     await hass.async_block_till_done()
 
@@ -146,7 +153,10 @@ async def test_vendor_alerts(hass):
 
     hass.states.async_set("schedule.alerts", "on")
     await report(1, "pir")
+    freezer.tick(59)
     await report(2, "motion")
+    assert len(limited) == 1
+    freezer.tick(1)
     await report(3, "live_pir")
     hass.states.async_set("schedule.alerts", "off")
     await report(4, "pir")
@@ -155,3 +165,6 @@ async def test_vendor_alerts(hass):
     await report(5, "pir")
     assert [item["message"].split()[0] for item in alerts] == ["PIR", "Motion"]
     assert all(item["title"] == "Garden" for item in alerts)
+    assert len(limited) == 1
+    await report(6, "motion")
+    assert len(limited) == 2

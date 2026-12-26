@@ -293,8 +293,12 @@ and the effect of vendor setting requests still need verification.
    `{{ alert_message }}` for its message and `{{ alert_title }}` for its title.
 
 The automation sends text on receipt of PIR and motion reports. It does
-not fetch video or wait for SD recording. Repeated reports can send
-multiple alerts. Delivery depends on the notification service you select.
+not fetch video or wait for SD recording. By default every eligible report can
+send an alert. Set **Minimum time between alerts** in seconds to limit
+repeats. The timer starts when this automation begins its actions, even
+if delivery fails. Skipped reports do not extend it. PIR and motion share
+one timer per automation. Existing users can re-import the blueprint to
+get this option. Delivery depends on the notification service you select.
 
 ## Diagnostics
 

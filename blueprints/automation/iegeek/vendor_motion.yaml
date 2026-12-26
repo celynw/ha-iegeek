@@ -18,6 +18,19 @@ blueprint:
       default: []
       selector:
         condition: {}
+    cooldown_seconds:
+      name: Minimum time between alerts
+      description: >-
+        Shared by PIR and motion reports in this automation. Starts when
+        notification actions begin. Set to zero to allow every report.
+      default: 0
+      selector:
+        number:
+          min: 0
+          max: 86400
+          step: 1
+          mode: box
+          unit_of_measurement: s
     delivery:
       name: Notification actions
       description: >-
@@ -26,6 +39,8 @@ blueprint:
       selector:
         action: {}
 
+variables:
+  cooldown_seconds: !input cooldown_seconds
 mode: parallel
 max: 20
 triggers:
@@ -35,6 +50,11 @@ triggers:
     options:
       event_type: [pir, motion]
 conditions:
+  - condition: template
+    value_template: >-
+      {% set previous = this.attributes.get('last_triggered') %}
+      {{ cooldown_seconds == 0 or previous is none
+         or (now() - previous).total_seconds() >= cooldown_seconds }}
   - condition: and
     conditions: !input conditions
 actions:
