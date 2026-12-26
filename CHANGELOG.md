@@ -4,6 +4,12 @@ We follow [Semantic Versioning](https://semver.org/). During initial development
 minor versions introduce features or breaking changes. Patch versions contain
 backward-compatible fixes. Breaking changes will include upgrade instructions.
 
+## 0.26.0
+
+- Add opt-in vendor image rotation, status indicator and anti-flicker
+  controls where advertised. Existing sessions need a fresh owner
+  sign-in to discover these capabilities.
+
 ## 0.25.0
 
 - Add opt-in vendor requests for the sound and light alarm, method,

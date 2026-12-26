@@ -22,7 +22,11 @@ _LISTENER_RETRIES = (30, 120, 600)
 CODES = ("154", "156", "1007", "114", "115", "116", "140", "104", "105", "151", "106", "108", "173", "174", "224")
 # Only the deliberately supported controls may write vendor properties.
 ALARM_CODES = ("182", "183", "231", "152")
+BASIC_FLAGS = {"102": "flp", "103": "led", "202": "flk"}
 REQUESTS = {
+    "Image rotation": ("102", {"Off": 0, "On": 1}),
+    "Status indicator": ("103", {"Off": 0, "On": 1}),
+    "Anti-flicker": ("202", {"Off": 0, "50 Hz": 1, "60 Hz": 2, "Auto": 3}),
     "Alarm duration": ("325", {"10 seconds": 0, "20 seconds": 1, "30 seconds": 2, "Keep on": 3}),
     "Sound and light alarm": ("182", {"Off": 0, "On": 1}),
     "Alarm method": ("183", {"Audio": 0, "Light": 1, "Both": 2}),
@@ -59,6 +63,22 @@ def account(email, password):
     return client
 
 
+def _basic_features(version, caps):
+    if not isinstance(caps, dict):
+        return {}
+    features = {}
+    for key in BASIC_FLAGS.values():
+        raw = caps.get(key)
+        if type(raw) is str and raw.isascii() and raw.isdigit() and len(raw) <= 3:
+            raw = int(raw)
+        if type(raw) is not int or raw <= 0:
+            continue
+        if key == "flp" and (type(version) is not int or version < 6):
+            continue
+        features[key] = raw & 15 if key == "flk" else 1
+    return features
+
+
 def _interval_mask(row, caps):
     version = row.get("capability_version")
     afq = caps.get("afq") if isinstance(caps, dict) else None
@@ -91,7 +111,8 @@ def camera_session(client, config, email, row):
     # The app indexes the unfiltered duration array by displayed position.
     # Only a contiguous prefix preserves that correspondence.
     durations = int(sdv) if type(sdv) in (int, str) and str(sdv) in ("1", "3", "7", "15") else 0
-    return {"sound_light": sound_light,
+    return {"basic_features": _basic_features(version, caps),
+            "sound_light": sound_light,
             "red_blue_alarm": type(rbl) in (int, str) and str(rbl) == "1",
             "alarm_duration_mask": durations,
             "alarm_interval_mask": _interval_mask(row, caps),
@@ -357,6 +378,14 @@ class Cloud:
 
     def setting_choices(self, name):
         code, choices = REQUESTS[name]
+        if code in BASIC_FLAGS:
+            flags = self.saved.get("basic_features", {}) if self.controls else {}
+            mask = flags.get(BASIC_FLAGS[code], 0)
+            if code == "202":
+                # The app assigns bits to 50 Hz, 60 Hz, Auto, then Off.
+                bits = (8, 1, 2, 4)
+                return {key: value for key, value in choices.items() if mask & bits[value]}
+            return choices if mask else {}
         if code == "325":
             mask = self.saved.get("alarm_duration_mask", 0) if self.sound_light else 0
             return {label: value for label, value in choices.items() if mask & (1 << value)}
@@ -371,12 +400,13 @@ class Cloud:
 
     @property
     def status_codes(self):
-        codes = (*CODES, "201") if self.alarm_modes else CODES
+        codes = list(CODES)
+        for name, (code, _) in REQUESTS.items():
+            if code not in codes and self.setting_choices(name):
+                codes.append(code)
         if self.sound_light:
-            codes = (*codes, *ALARM_CODES)
-        if self.setting_choices("Alarm duration"):
-            codes = (*codes, "325")
-        return (*codes, "178") if self.setting_choices("Alarm interval") else codes
+            codes.append("152")
+        return tuple(codes)
 
     def fetch_status(self):
         """Snapshot only the configured device and its platform credentials."""

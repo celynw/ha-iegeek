@@ -286,6 +286,14 @@ remove the session from the entry. This does not erase earlier backups.
   Turning recording off can prevent new recordings. The controls show
   the vendor's reported settings. A successful request does not establish
   persistence or confirm recording on the card.
+- **Image rotation**, **Status indicator** and **Anti-flicker** use
+  camera capabilities from the owner login. Sessions saved before 0.26.0
+  need a fresh sign-in to discover them. Saving interrupts playback.
+  Anti-flicker offers only the advertised choices, such as 50 Hz and
+  60 Hz. Rotation requests the camera setting and does not transform
+  video in Home Assistant. The indicator request may leave the blue
+  wake light unchanged. These controls display vendor reports. The image
+  and LED effects have not been independently verified.
 - **Sound and light alarm** requests On or Off for the camera alarm.
   **On can arm a loud siren or flashing light on motion.** Check the
   reported method and volume first. The supported profile also offers

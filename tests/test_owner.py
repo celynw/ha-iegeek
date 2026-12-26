@@ -269,8 +269,9 @@ async def test_optional_vendor(hass, monkeypatch, hass_client):
     client._format_sn.return_value = "serial"
     client._get_owned_devices.return_value = [dict(serial_number="123456789", device_id=12, host_key="media-key")]
     client._get_owned_devices.return_value[0].update(
-        capability_version=91, capabilities={"lwm": 1, "lwm3": 15, "afq": 53, "sla": 7, "rbl": 1, "sdv": 7})
-    client.get_device_config.return_value = {"iot": {"182": 0, "183": 0, "152": 70, "231": 1,
+        capability_version=91, capabilities={"lwm": 1, "lwm3": 15, "afq": 53, "sla": 7, "rbl": 1, "sdv": 7, "flk": 3, "flp": 1, "led": 1})
+    client.get_device_config.return_value = {"iot": {"102": 0, "103": 1, "202": 2,
+        "182": 0, "183": 0, "152": 70, "231": 1,
         "178": 0, "201": 2, "154": 27, "156": 2, "1007": 98, "114": 1, "105": 5,
         "115": "57.915G", "116": "57.914G"}}
     client.set_device_config.return_value = True
@@ -313,6 +314,11 @@ async def test_optional_vendor(hass, monkeypatch, hass_client):
     assert device_id
     def lookup(suffix):
         return hass.states.get(next(e.entity_id for e in ids if e.unique_id.endswith(suffix)))
+    assert lookup(":vendor_request_102").state == "Off"
+    assert lookup(":vendor_request_103").state == "On"
+    flicker = lookup(":vendor_request_202")
+    assert flicker.attributes["options"] == ["50 Hz", "60 Hz"]
+    assert flicker.state == "60 Hz"
     assert lookup(":vendor_request_182").state == "Off"
     assert lookup(":vendor_request_183").state == "Audio"
     assert lookup(":vendor_request_231").state == "Audio 1"
@@ -600,12 +606,24 @@ async def test_optional_vendor(hass, monkeypatch, hass_client):
     assert client.get_device_config.call_count == reads
     assert all(not {"125", "209", "230", "232", "330"}.intersection(call.args[1])
                for call in client.get_device_config.call_args_list)
+    client.get_device_config.return_value["iot"].update({"102": "0", "103": 1, "202": "2"})
+    writes_before = client.set_device_config.call_count
+    for prop, label, value in (("102", "On", 1), ("103", "Off", 0),
+                               ("202", "50 Hz", 1), ("202", "60 Hz", 2)):
+        await hass.services.async_call("select", "select_option", {
+            "entity_id": lookup(":vendor_request_" + prop).entity_id, "option": label}, blocking=True)
+        client.set_device_config.assert_called_with("123456789", {prop: value}, False)
+        assert lookup(":vendor_request_202").state == "60 Hz"
+    with pytest.raises(HomeAssistantError):
+        await resumed.request("Anti-flicker", "Auto")
+    assert client.set_device_config.call_count == writes_before + 4
     resumed.motion("pir")
     assert resumed.motion_history[-1][2] == saved[-1][2] + 1
     count = client.set_device_config.call_count
     await options(vendor=True, motion_push=True, vendor_controls=False)
     assert resumed.closed and not resumed.listeners
     assert hass.states.get(volume.entity_id) is None or hass.states.is_state(volume.entity_id, "unavailable")
+    assert not set(cloud.BASIC_FLAGS).intersection(client.get_device_config.call_args.args[1])
     assert not set(cloud.ALARM_CODES).intersection(client.get_device_config.call_args.args[1])
     await options(vendor=True, motion_push=True, vendor_controls=True)
     assert float(hass.states.get(volume.entity_id).state) == 70
@@ -1163,3 +1181,16 @@ async def test_alarm_capabilities(version, sla, sdv, supported, duration):
     assert saved["sound_light"] is supported
     assert not saved["red_blue_alarm"]
     assert saved["alarm_duration_mask"] == duration
+
+
+async def test_basic_camera_capabilities(hass):
+    from types import SimpleNamespace
+    from custom_components.iegeek.cloud import Cloud, _basic_features
+
+    assert _basic_features(5, {"flp": 1, "led": False, "flk": -1}) == {}
+    assert _basic_features(6, {"flp": "1", "led": 1, "other": 1}) == {"flp": 1, "led": 1}
+    state = Cloud(hass, SimpleNamespace(options={"vendor_controls": True}, data={"vendor_session": {}}))
+    assert not set(("102", "103", "202")).intersection(state.status_codes)
+    state.saved["basic_features"] = _basic_features(91, {"flk": "12"})
+    assert state.setting_choices("Anti-flicker") == {"Off": 0, "Auto": 3}
+    assert "202" in state.status_codes and "102" not in state.status_codes
