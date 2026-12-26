@@ -4,6 +4,12 @@ We follow [Semantic Versioning](https://semver.org/). During initial development
 minor versions introduce features or breaking changes. Patch versions contain
 backward-compatible fixes. Breaking changes will include upgrade instructions.
 
+## 0.18.0
+
+- Add experimental QR setup for an unpaired ZS-GX3S with a GB owner
+  account and internet access. Physical scanning from Home Assistant
+  remains unverified. Already paired cameras should stay paired.
+
 ## 0.17.0
 
 - Open a motion report in Media to browse the day’s SD clips by start

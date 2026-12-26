@@ -751,3 +751,124 @@ async def test_setup_status_session(hass, monkeypatch, mode):
     else:
         assert len(calls) == 2 and "vendor_session" not in entry.data
     assert await manager.async_unload(entry.entry_id)
+
+
+@pytest.mark.parametrize("case", ["ok", "denied", "missing", "cancel"])
+async def test_new_camera_qr(hass, monkeypatch, case):
+    from unittest.mock import Mock
+    from cloudedge.client import CloudEdgeClient
+    import requests
+
+    calls = []
+    def login(client):
+        calls.append("login")
+        client.session_data = {"userID": 34, "userToken": "session-fixture",
+                               "apiServer": "https://example.invalid",
+                               "openapiServer": "https://example.invalid"}
+        client.BASE_URL = client.session_data["apiServer"]
+        return True
+
+    def request(session, url, **kwargs):
+        calls.append("token")
+        assert url == "https://example.invalid/v1/app/token/get"
+        assert not kwargs["allow_redirects"]
+        assert kwargs["timeout"] == 15
+        params = kwargs["params"]
+        assert params["timezone"] == "UTC0:0" and params["region"] == "Europe/London"
+        assert params["phoneCode"] == "44" and params["countryCode"] == "GB"
+        assert params["timestamp"].endswith("Z") and params["userID"] == "34"
+        assert params["signature"] and kwargs["headers"]["X-Ca-Sign"]
+        assert "account-password" not in repr(kwargs)
+        response = Mock(status_code=200)
+        data = {"resultCode": 1001, "token": "qr-fixture"}
+        if case == "denied":
+            data["resultCode"] = 400
+        if case == "missing":
+            data = {"resultCode": 1001, "result": {"token": "qr-fixture"}}
+        response.json.return_value = data
+        return response
+
+    def devices(client, enhance):
+        calls.append("list")
+        assert client.session_data["userToken"] == "session-fixture"
+        return [dict(serial_number="123456789", device_id=12, host_key="fresh-media-key")]
+
+    monkeypatch.setattr(CloudEdgeClient, "authenticate", login)
+    monkeypatch.setattr(CloudEdgeClient, "_get_owned_devices", devices)
+    monkeypatch.setattr(requests.Session, "get", request)
+    manager = hass.config_entries
+    flow = await manager.flow.async_init("iegeek", context={"source": config_entries.SOURCE_USER})
+    async def submit(data):
+        return await manager.flow.async_configure(flow["flow_id"], data)
+    step = await submit({"next_step_id": "pair"})
+    assert not calls and step["step_id"] == "pair"
+    wifi = await submit({"email": "@".join(("test", "example.invalid")), "password": "account-password"})
+    assert calls == ["login", "token"]
+    assert all(s not in repr(wifi) for s in ("account-password", "session-fixture", "qr-fixture"))
+    if case in ("denied", "missing"):
+        assert wifi["errors"] == {"base": "token_failed"}
+        manager.flow.async_abort(flow["flow_id"])
+        return
+    assert wifi["step_id"] == "wifi"
+    bad = await submit({"ssid": "example", "wifi_password": 'invalid"secret'})
+    assert bad["errors"] == {"base": "wifi_invalid"} and "secret" not in repr(bad)
+    scan = await submit({"ssid": "café", "wifi_password": "wifi-fixture"})
+    assert scan["step_id"] == "scan"
+    qr, = scan["data_schema"].schema.values()
+    assert qr.config["data"] == 's:"café",p:"wifi-fixture",t:"qr-fixture"'
+    assert qr.config["error_correction_level"] == "medium"
+    assert calls == ["login", "token"]
+    if case == "cancel":
+        manager.flow.async_abort(flow["flow_id"])
+        assert not manager.async_entries("iegeek")
+        return
+    network = await submit({})
+    assert network["step_id"] == "network"
+    assert "password" not in network["data_schema"].schema
+    assert "wifi-fixture" not in repr(network)
+    assert calls == ["login", "token"]
+    picker = await submit({"camera_ip": "192.0.2.11", "bind_ip": "192.0.2.10"})
+    assert picker["step_id"] == "camera"
+    result = await submit({"camera": "1"})
+    entry = result["result"]
+    assert calls == ["login", "token", "list"]
+    assert entry.data["vendor_live"]["identity"]["host_key"] == "fresh-media-key"
+    assert all(s not in repr((entry.data, entry.options)) for s in
+               ("account-password", "wifi-fixture", "session-fixture", "qr-fixture", "café"))
+    await hass.async_block_till_done()
+    assert await manager.async_unload(entry.entry_id)
+
+
+async def test_setup_qr_admin_form(hass, hass_client, monkeypatch):
+    from homeassistant.setup import async_setup_component
+    from custom_components.iegeek import pairing
+
+    monkeypatch.setattr(pairing, "setup_token", lambda *args: ("qr-example", {"userID": 34}))
+    assert await async_setup_component(hass, "config", {})
+    assert await async_setup_component(hass, "iegeek", {})
+    client = await hass_client()
+    base = "/api/config/config_entries/flow"
+    async with client.post(base, json={"handler": "iegeek"}) as response:
+        assert response.status == 200
+        url = base + "/" + (await response.json())["flow_id"]
+    async def submit(data):
+        async with client.post(url, json=data) as response:
+            assert response.status == 200
+            return await response.json()
+
+    await submit({"next_step_id": "pair"})
+    wifi = await submit({"email": "@".join(("test", "example.invalid")), "password": "account-fixture"})
+    assert "account-fixture" not in repr(wifi)
+    scan = await submit({"ssid": "fixture-network", "wifi_password": "private-fixture"})
+    qr = scan["data_schema"][0]["selector"]["qr_code"]
+    assert qr["data"] == 's:"fixture-network",p:"private-fixture",t:"qr-example"'
+    network = await submit({})
+    assert network["step_id"] == "network"
+    async with client.get(url) as response:
+        assert response.status == 200
+        current = await response.json()
+        assert all(value not in repr((network, current)) for value in
+                   ("private-fixture", "fixture-network", "qr-example", "account-fixture"))
+    async with client.delete(url) as response:
+        assert response.status == 200
+    assert not hass.config_entries.async_entries("iegeek")

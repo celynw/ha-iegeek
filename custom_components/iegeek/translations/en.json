@@ -78,6 +78,43 @@
           "private_directory": "Camera service data folder"
         }
       },
+      "pair": {
+        "title": "Pair a new camera (experimental)",
+        "description": "Only use this for an unpaired ZS-GX3S already waiting for a QR code. For a working camera, cancel and choose Sign in to ieGeek Cam instead. Do not reset it.\n\nUse a GB owner account. The camera needs internet access and a 2.4 GHz network. Signing in may sign the phone app out. Scanning the code can bind the camera to this account and change its media key.",
+        "data": {
+          "email": "ieGeek Cam email",
+          "password": "ieGeek Cam password"
+        }
+      },
+      "wifi": {
+        "title": "Choose the camera network",
+        "description": "Enter the 2.4 GHz network for this camera. Use a trusted Home Assistant connection and keep the next screen private. Anyone who sees the QR code could read the Wi-Fi password and setup token.",
+        "data": {
+          "ssid": "Wi-Fi name (SSID)",
+          "wifi_password": "Wi-Fi password"
+        }
+      },
+      "scan": {
+        "title": "Show the code to the camera",
+        "description": "Keep this screen private. Point the camera at the QR code. Continue only when the camera shows a steady blue light. Cancelling cannot undo a scan.",
+        "data": {
+          "qr": "Private setup code"
+        }
+      },
+      "network": {
+        "title": "Find the camera on your network",
+        "description": "Check the camera IPv4 address in your router. Continue to refresh the list of owned cameras and select the one you paired. The list alone cannot confirm pairing. If the session expired, cancel and choose Sign in to ieGeek Cam.",
+        "data": {
+          "keep_status": "Keep the session for vendor camera status",
+          "bind_ip": "Home Assistant IPv4 address",
+          "camera_ip": "Camera LAN IPv4 address"
+        },
+        "data_description": {
+          "camera_ip": "Check the suggested address against your router, or enter the camera’s IPv4 address.",
+          "keep_status": "Optional. Saves your email, session and selected camera token in Home Assistant and backups. Reads status now and after activity. Motion alerts and setting requests stay off.",
+          "bind_ip": "Leave blank for automatic selection."
+        }
+      },
       "video_only": {
         "title": "Continue without vendor status?",
         "description": "The service did not supply a usable status token for this camera. Continue to set up live video and SD playback without saving the account session. You can enable status later in Configure."
@@ -86,7 +123,8 @@
         "title": "Add a paired camera",
         "menu_options": {
           "owner": "Sign in to ieGeek Cam",
-          "paired": "Use an existing profile file"
+          "paired": "Use an existing profile file",
+          "pair": "Pair a new camera by QR code (experimental)"
         }
       },
       "owner": {
@@ -122,6 +160,8 @@
       "runtime_missing": "The live video software is missing. Reinstall ieGeek Local and restart Home Assistant.",
       "cannot_connect": "Check that the camera service is running and Home Assistant can access camera_local_control.sock in this folder.",
       "invalid_path": "Enter an absolute path visible to Home Assistant.",
+      "token_failed": "Could not get a setup code. Check the GB owner account and internet access.",
+      "wifi_invalid": "Use a network name of 1–32 bytes and a password of at most 64 bytes. Double quotes and line breaks are unsupported.",
       "owner_setup_failed": "Check your GB owner login and the availability of the vendor service.",
       "no_cameras": "No cameras with usable pairing details were found. Check that the camera is paired with this owner account."
     },

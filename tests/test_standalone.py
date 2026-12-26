@@ -57,7 +57,7 @@ async def check_player(hass, hass_client, hass_ws_client, settings, before_play=
     manager = hass.config_entries
     flow = await manager.flow.async_init("iegeek", context={"source": config_entries.SOURCE_USER})
     if flow["type"] is FlowResultType.MENU:
-        assert flow["menu_options"] == ["owner", "paired"]
+        assert flow["menu_options"] == ["owner", "paired", "pair"]
         step = await manager.flow.async_configure(flow["flow_id"], {"next_step_id": "paired"})
     else:
         step = flow

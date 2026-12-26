@@ -20,8 +20,60 @@ def candidate(info):
 
 
 class OwnerSetup:
-    live_options = ("owner", "paired")
+    live_options = ("owner", "paired", "pair")
+    _pair_session = None
     _suggestion = None
+
+    async def async_step_pair(self, user_input=None):
+        from .pairing import setup_token
+
+        errors = {}
+        if user_input is not None:
+            try:
+                self._setup_token, self._pair_session = await self.hass.async_add_executor_job(
+                    setup_token, user_input["email"], user_input["password"])
+            except Exception:
+                errors["base"] = "token_failed"
+            else:
+                self._pair_email = user_input["email"].strip()
+                return await self.async_step_wifi()
+        return self.async_show_form(step_id="pair", errors=errors, data_schema=vol.Schema({
+            vol.Required("email"): str,
+            vol.Required("password"): selector.TextSelector(
+                selector.TextSelectorConfig(type=selector.TextSelectorType.PASSWORD)),
+        }))
+
+    async def async_step_wifi(self, user_input=None):
+        from .backend.provisioning import ProvisioningError, owner_payload
+
+        errors = {}
+        if user_input is not None:
+            try:
+                ssid = user_input["ssid"]
+                password = user_input.get("wifi_password", "")
+                if len(ssid.encode()) > 32 or len(password.encode()) > 64:
+                    raise ProvisioningError
+                payload = owner_payload(ssid, password, self._setup_token)
+            except (ProvisioningError, UnicodeError):
+                errors["base"] = "wifi_invalid"
+            else:
+                del self._setup_token
+                return self.async_show_form(step_id="scan", data_schema=vol.Schema({
+                    vol.Optional("qr"): selector.QrCodeSelector(selector.QrCodeSelectorConfig(
+                        data=payload, scale=6,
+                        error_correction_level=selector.QrErrorCorrectionLevel.MEDIUM)),
+                }))
+        return self.async_show_form(step_id="wifi", errors=errors, data_schema=vol.Schema({
+            vol.Required("ssid"): str,
+            vol.Optional("wifi_password"): selector.TextSelector(
+                selector.TextSelectorConfig(type=selector.TextSelectorType.PASSWORD)),
+        }))
+
+    async def async_step_scan(self, user_input=None):
+        return await self.async_step_owner()
+
+    async def async_step_network(self, user_input=None):
+        return await self.async_step_owner(user_input)
 
     async def async_step_dhcp(self, discovery_info):
         info = discovery_info
@@ -78,7 +130,10 @@ class OwnerSetup:
                 if self._suggestion and settings["camera_ip"] == self._suggestion.ip:
                     settings["camera_mac"] = self._suggestion.macaddress
                     settings["auto_bind"] = not user_input.get("bind_ip", "").strip()
-                self._choices = await self.hass.async_add_executor_job(owner_choices, settings)
+                if self._pair_session is not None:
+                    settings["email"] = self._pair_email
+                self._choices = await self.hass.async_add_executor_job(
+                    owner_choices, settings, self._pair_session)
             except InvalidAddress as err:
                 field, reason = err.args
                 errors[field] = reason
@@ -87,6 +142,7 @@ class OwnerSetup:
                 errors["base"] = "owner_setup_failed"
             else:
                 if self._choices:
+                    self._pair_session = None
                     self._keep_status = user_input.get("keep_status", False)
                     return await self.async_step_camera()
                 errors["base"] = "no_cameras"
@@ -102,8 +158,12 @@ class OwnerSetup:
         if user_input:
             suggested.update({key: user_input[key] for key in ("camera_ip", "bind_ip", "keep_status")
                               if key in user_input})
+        step = "owner"
+        if self._pair_session is not None:
+            step = "network"
+            schema = vol.Schema({k: v for k, v in schema.schema.items() if str(k) not in ("email", "password")})
         schema = self.add_suggested_values_to_schema(schema, suggested)
-        return self.async_show_form(step_id="owner", errors=errors, data_schema=schema)
+        return self.async_show_form(step_id=step, errors=errors, data_schema=schema)
 
     async def async_step_video_only(self, user_input=None):
         if user_input is None:
@@ -130,11 +190,15 @@ class OwnerSetup:
         }))
 
 
-def owner_choices(form):
+def owner_choices(form, setup_session=None):
     """Close the session before showing the list. Keep only usable profiles."""
-    client = account(form["email"].strip(), form["password"])
+    client = account(form["email"].strip(), form.get("password", ""))
     try:
-        if not client.authenticate():
+        if setup_session is not None:
+            client.session_data = setup_session
+            client.BASE_URL = setup_session["apiServer"]
+            client.OPENAPI_BASE_URL = setup_session["openapiServer"]
+        elif not client.authenticate():
             raise ValueError
         choices = {}
         # Limit setup to owned cameras. Skip shared homes and enrichment.

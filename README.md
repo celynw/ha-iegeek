@@ -3,9 +3,10 @@
 Unofficial Home Assistant integration for the ieGeek ZS-GX3S battery camera.
 Development target: firmware `6.1.2.20250215`.
 
-**Experimental live video and SD playback on existing Wi-Fi.** Start with a camera
-already paired to your ieGeek account. No separate camera service or
-extra hardware is required. Keep your camera paired. Do not reset it.
+**Experimental live video and SD playback on existing Wi-Fi.** No separate
+camera service or extra hardware is required. If your camera is already
+paired, keep it paired and follow the standalone instructions. Do not
+reset it. For an unpaired camera, see [QR setup](#experimental-qr-setup).
 
 A second route using a dedicated Wi-Fi adapter is under investigation.
 The integration cannot create a camera network or pair a new camera
@@ -38,6 +39,32 @@ and need manual setup. Accepting the suggested address links the camera
 to that MAC so later DHCP reports can update its address. Changing the
 suggestion or setting up without one keeps the address fixed. Reserve
 fixed addresses in the router. Existing entries keep their original settings.
+
+### Experimental QR setup
+
+Use this only with an unpaired ZS-GX3S already waiting for a QR code.
+This path needs a GB ieGeek owner account, vendor access, and a 2.4 GHz
+network with internet access. No phone app is required by the flow.
+Signing in can sign the app out. A scan can bind the camera to the
+account and change its media key. Cancelling cannot reverse a scan.
+
+1. Add **ieGeek Local** manually and select **Pair a new camera by QR code**.
+   Sign in to request an owner setup token. Use a trusted connection and
+   keep the screen private.
+2. Enter the Wi-Fi name and password. Home Assistant sends these to your
+   browser to draw the code. The integration excludes them from the
+   vendor request and saved entry. The QR itself contains both credentials
+   and a setup token. Do not share screenshots or debug logs.
+3. Show the screen to the camera. Use a light theme for a dark code on
+   a light background. Continue once the camera shows a steady blue light.
+4. Confirm the IP address in your router. Select the correct camera from
+   the refreshed account list and test live video. If the session expired
+   after pairing, use **Sign in to ieGeek Cam** to finish setup.
+
+The Home Assistant setup flow has been exercised with simulated responses. A
+separate lab tool paired a previously owned camera using the same payload
+format. Physical scanning from Home Assistant and first-time binding on
+a factory-new camera still need verification.
 
 ### Change a local address
 
