@@ -627,6 +627,24 @@ async def test_optional_vendor(hass, monkeypatch, hass_client):
     assert not set(cloud.ALARM_CODES).intersection(client.get_device_config.call_args.args[1])
     await options(vendor=True, motion_push=True, vendor_controls=True)
     assert float(hass.states.get(volume.entity_id).state) == 70
+    original_session = entry.data["vendor_session"]
+    device = client._get_owned_devices.return_value[0]
+    client.authenticate.reset_mock()
+    client._get_owned_devices.reset_mock()
+    with patch.object(client, "_get_owned_devices", return_value=[dict(device, host_key="wrong")]):
+        step = await manager.options.async_init(entry.entry_id)
+        failed = await manager.options.async_configure(step["flow_id"], {
+            "vendor": True, "motion_push": True, "vendor_controls": True, "refresh_features": True})
+        assert failed["errors"] == {"base": "features_failed"}
+        assert entry.data["vendor_session"] == original_session
+        manager.options.async_abort(step["flow_id"])
+    device["capabilities"]["flk"] = 15
+    await options(vendor=True, motion_push=True, vendor_controls=True, refresh_features=True)
+    assert "refresh_features" not in entry.options
+    assert lookup(":vendor_request_202").attributes["options"] == ["Off", "50 Hz", "60 Hz", "Auto"]
+    assert entry.data["vendor_session"]["token"] == original_session["token"]
+    client._get_owned_devices.assert_called_once_with(enhance=False)
+    client.authenticate.assert_not_called()
     assert client.set_device_config.call_count == count
     await manager.async_remove(entry.entry_id)
     await hass.async_block_till_done()
@@ -1194,3 +1212,33 @@ async def test_basic_camera_capabilities(hass):
     state.saved["basic_features"] = _basic_features(91, {"flk": "12"})
     assert state.setting_choices("Anti-flicker") == {"Off": 0, "Auto": 3}
     assert "202" in state.status_codes and "102" not in state.status_codes
+
+
+async def test_refresh_capabilities_transport(hass, monkeypatch):
+    from unittest.mock import Mock
+    from cloudedge.client import CloudEdgeClient
+    from custom_components.iegeek.cloud import refresh_features
+
+    saved = dict(session={"userID": 34, "userToken": "existing", "apiServer": "fixture",
+                          "openapiServer": "fixture"}, email="@".join(("fixture", "example.invalid")), serial="123456789",
+                 device="12", token={"token": "old", "t": "1"})
+    settings = dict(bind_ip="192.0.2.10", camera_ip="192.0.2.11",
+                    identity=dict(serial_number="123456789", device_id=12,
+                                  host_key="media-key", owner_user_id=34))
+    row = dict(snNum="123456789", deviceID=12, hostKey="media-key",
+               capability=json.dumps({"ver": 91, "caps": {"flk": 3, "sla": 7, "unused": "private"}}))
+    reply = Mock()
+    reply.json.return_value = {"resultCode": "1001", "ipc": [
+        dict(row, snNum="other", capability={"ver": 91, "caps": {"flk": 15}}), row]}
+    request = Mock(return_value=reply)
+    monkeypatch.setattr(CloudEdgeClient, "_make_request", request)
+    monkeypatch.setattr(CloudEdgeClient, "authenticate", Mock(side_effect=AssertionError))
+    flags = await hass.async_add_executor_job(refresh_features, settings, saved)
+    request.assert_called_once()
+    assert request.call_args.args[1].endswith("/getDevice.action")
+    assert request.call_args.kwargs["data"]["userToken"] == "existing"
+    assert flags["basic_features"] == {"flk": 3} and flags["sound_light"]
+    assert "private" not in repr(flags) and "token" not in flags and "session" not in flags
+    row.pop("capability")
+    with pytest.raises(ValueError):
+        await hass.async_add_executor_job(refresh_features, settings, saved)

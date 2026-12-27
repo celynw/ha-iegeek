@@ -89,16 +89,7 @@ def _interval_mask(row, caps):
     return afq if type(afq) is int and 0 < afq <= 127 else 0
 
 
-def camera_session(client, config, email, row):
-    """Snapshot only the selected owner's session and this camera's token."""
-    device = config["device"]
-    serial = device["snNum"]
-    session = client.session_data
-    if str(session["userID"]) != str(config["profile"]["extra_params"]["clientid"]):
-        raise ValueError
-    token = client._device_tokens[client._format_sn(serial)]
-    if not token.get("token") or not token.get("t"):
-        raise ValueError
+def _features(row):
     caps = row.get("capabilities")
     lwm = caps.get("lwm") if isinstance(caps, dict) else None
     sla = caps.get("sla") if isinstance(caps, dict) else None
@@ -116,7 +107,48 @@ def camera_session(client, config, email, row):
             "red_blue_alarm": type(rbl) in (int, str) and str(rbl) == "1",
             "alarm_duration_mask": durations,
             "alarm_interval_mask": _interval_mask(row, caps),
-            "alarm_modes": type(lwm) in (int, str) and str(lwm) == "1",
+            "alarm_modes": type(lwm) in (int, str) and str(lwm) == "1"}
+
+
+def _owned_camera(client, device):
+    for row in client._get_owned_devices(enhance=False):
+        if (str(row.get("serial_number")) == device["snNum"]
+                and str(row.get("device_id")) == str(device["deviceID"])
+                and row.get("host_key") == device["hostKey"]):
+            return row
+    raise ValueError
+
+
+def refresh_features(settings, saved):
+    """Read just the matched camera's flags without changing the login or media keys."""
+    config = load_profile(settings)
+    device = config["device"]
+    if (saved["serial"] != device["snNum"] or saved["device"] != str(device["deviceID"])
+            or str(saved["session"]["userID"]) != str(config["profile"]["extra_params"]["clientid"])):
+        raise ValueError
+    client = restore(saved)
+    try:
+        row = _owned_camera(client, device)
+        caps = row.get("capabilities")
+        if (not isinstance(caps, dict) or not caps or type(row.get("capability_version")) is not int
+                or row["capability_version"] <= 0):
+            raise ValueError
+        return _features(row)
+    finally:
+        client._session.close()
+
+
+def camera_session(client, config, email, row):
+    """Snapshot only the selected owner's session and this camera's token."""
+    device = config["device"]
+    serial = device["snNum"]
+    session = client.session_data
+    if str(session["userID"]) != str(config["profile"]["extra_params"]["clientid"]):
+        raise ValueError
+    token = client._device_tokens[client._format_sn(serial)]
+    if not token.get("token") or not token.get("t"):
+        raise ValueError
+    return {**_features(row),
             "email": email.strip(), "session": deepcopy(session),
             "token": {"token": token["token"], "t": token["t"]},
             "serial": serial, "device": str(device["deviceID"])}
@@ -126,18 +158,11 @@ def authorize(settings, email, password):
     """Bind the optional session to the exact configured camera and owner."""
     config = load_profile(settings)
     device = config["device"]
-    serial = device["snNum"]
     client = account(email.strip(), password)
     try:
         if not client.authenticate():
             raise ValueError
-        rows = client._get_owned_devices(enhance=False)
-        for row in rows:
-            if (str(row.get("serial_number")) == serial
-                    and str(row.get("device_id")) == str(device["deviceID"])
-                    and row.get("host_key") == device["hostKey"]):
-                return camera_session(client, config, email, row)
-        raise ValueError
+        return camera_session(client, config, email, _owned_camera(client, device))
     finally:
         client._session.close()
 

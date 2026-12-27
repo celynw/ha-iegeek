@@ -175,6 +175,7 @@ class PlaybackOptions(OptionsFlowWithReload):
             values = dict(user_input)
             email = values.pop("email", "").strip()
             password = values.pop("password", "")
+            refresh = values.pop("refresh_features", False)
             data = dict(current.data)
             if values.get("vendor"):
                 if values.get("motion_alerts") and not values.get("motion_push"):
@@ -191,6 +192,17 @@ class PlaybackOptions(OptionsFlowWithReload):
                             data = dict(current.data, vendor_session=session)
                         except Exception:
                             errors["base"] = "login_failed"
+                elif refresh:
+                    from .cloud import refresh_features
+                    saved = data["vendor_session"]
+                    try:
+                        flags = await self.hass.async_add_executor_job(
+                            refresh_features, data["vendor_live"], saved)
+                        if current.data.get("vendor_session") != saved:
+                            raise ValueError
+                        data = dict(current.data, vendor_session=dict(saved, **flags))
+                    except Exception:
+                        errors["base"] = "features_failed"
                 if not errors and values.get("motion_push"):
                     owner = data["vendor_session"]["session"]["userID"]
                     for other in self.hass.config_entries.async_entries(DOMAIN):
@@ -223,4 +235,5 @@ class PlaybackOptions(OptionsFlowWithReload):
             vol.Required("motion_push", default=defaults.get("motion_push", False)): bool,
             vol.Required("motion_alerts", default=defaults.get("motion_alerts", False)): bool,
             vol.Required("vendor_controls", default=defaults.get("vendor_controls", False)): bool,
+            **({vol.Optional("refresh_features", default=False): bool} if enabled else {}),
         }))

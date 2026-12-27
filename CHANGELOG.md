@@ -7,8 +7,8 @@ backward-compatible fixes. Breaking changes will include upgrade instructions.
 ## 0.26.0
 
 - Add opt-in vendor image rotation, status indicator and anti-flicker
-  controls where advertised. Existing sessions need a fresh owner
-  sign-in to discover these capabilities.
+  controls where advertised. Use Refresh camera capabilities once in
+  Configure to discover supported settings with a saved owner session.
 
 ## 0.25.0
 

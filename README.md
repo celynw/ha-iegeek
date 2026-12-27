@@ -247,6 +247,14 @@ is discarded. Leave both login fields blank to keep your session. To renew
 an expired session, enter the login again. Turn the connection off to
 remove the session from the entry. This does not erase earlier backups.
 
+After upgrading, open **Configure**, leave the login fields blank and
+select **Refresh camera capabilities once** to discover newly supported
+controls using your saved session. Keep vendor status enabled. This reads
+the owner's device list from ieGeek, matches the paired camera and stores
+only its supported settings flags from that response. A change reloads
+the camera and can interrupt playback. The option resets after use.
+An expired session still needs sign-in. No camera settings are sent.
+
 - Battery, charging, Wi-Fi strength and SD status come from the vendor's
   last reported values. **SD card free** shows a percentage only when a
   healthy card reports comparable total and remaining capacities. Its
@@ -287,8 +295,7 @@ remove the session from the entry. This does not erase earlier backups.
   the vendor's reported settings. A successful request does not establish
   persistence or confirm recording on the card.
 - **Image rotation**, **Status indicator** and **Anti-flicker** use
-  camera capabilities from the owner login. Sessions saved before 0.26.0
-  need a fresh sign-in to discover them. Saving interrupts playback.
+  camera capabilities from sign-in or a manual refresh.
   Anti-flicker offers only the advertised choices, such as 50 Hz and
   60 Hz. Rotation requests the camera setting and does not transform
   video in Home Assistant. The indicator request may leave the blue
@@ -303,15 +310,13 @@ remove the session from the entry. This does not erase earlier backups.
   no master switch command. There is no preview or immediate siren button.
   Some profiles also advertise alarm duration. This is separate from SD
   recording length. **Keep on** may prolong sound or flashing. Physical output and
-  persistence remain unverified. Sessions saved before 0.25.0 need a fresh
-  owner sign-in to discover this profile. Saving interrupts playback.
+  persistence remain unverified.
 - On supported cameras the **red and blue flashing alarm lights** buttons
   request On or Off separately from the alarm master. The app describes
   alternating flashes on detection. A press sends one vendor request
   without a status query. Button timestamps cannot confirm the light state.
 - **Request Alarm interval (vendor)** offers the intervals advertised by
-  the camera at owner sign-in. Sessions saved before 0.24.0 need a fresh
-  sign-in to discover these choices. Saving credentials interrupts playback.
+  the camera at sign-in or refresh.
   The tested profile advertises Off, 2 minutes, 5 minutes and 10 minutes.
   Off disables the interval. It does not send a request to disable PIR.
   Use Custom alarm work mode for manual settings. The displayed interval
@@ -319,8 +324,7 @@ remove the session from the entry. This does not erase earlier backups.
   is unverified. To limit phone alerts alone, use the blueprint cooldown.
 - **Request Alarm work mode (vendor)** appears with setting requests
   enabled when the owner login reports the supported three-mode profile.
-  Sessions saved before 0.23.0 need a new owner sign-in to learn this
-  capability. Saving credentials interrupts playback. The app describes
+  The app describes
   **Power Saving** as limiting clips to ten seconds, **Performance** as
   extending recording and using more battery, and **Custom** as allowing
   manual detection, duration and alarm interval choices. Changing modes

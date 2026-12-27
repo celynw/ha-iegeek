@@ -20,6 +20,7 @@
           "password": "ieGeek Cam password",
           "motion_push": "Receive vendor motion events",
           "motion_alerts": "Show motion notifications in Home Assistant",
+          "refresh_features": "Refresh camera capabilities once",
           "vendor_controls": "Allow camera setting requests through ieGeek"
         },
         "data_description": {
@@ -27,11 +28,13 @@
           "vendor": "Enter both login fields to connect or renew. Leave both blank to keep your current session. Turning this off also disables motion events, notifications and setting requests. Sign-in may log out the app. Status refreshes at setup, on request and after motion or live video when the last attempt is at least an hour old.",
           "motion_push": "Keeps a vendor connection open for this camera. Use one camera per owner account for push.",
           "motion_alerts": "Requires vendor motion events.",
+          "refresh_features": "Leave the login fields blank to use the saved session. Reads the owner camera list through ieGeek. A change reloads the camera and interrupts playback.",
           "vendor_controls": "Requires vendor status. Requests can arm a loud alarm or flashing light, activate night lighting or affect SD recording."
         }
       }
     },
     "error": {
+      "features_failed": "Could not refresh camera capabilities. Check the connection and saved session, then retry. Your previous settings are unchanged.",
       "motion_required": "Enable Receive vendor motion events or turn off motion notifications.",
       "login_required": "Enter your email and password to connect.",
       "login_failed": "Could not verify this camera. Check your owner login and pairing.",
