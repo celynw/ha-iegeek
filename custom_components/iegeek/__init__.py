@@ -58,6 +58,7 @@ async def async_setup(hass, config):
         hass, DOMAIN, "list_sd_recordings", entity_domain="camera", func="async_list_sd_recordings",
         schema={
             vol.Required("day"): cv.date,
+            vol.Optional("include_motion", default=False): cv.boolean,
             vol.Optional("cache_only", default=False): cv.boolean,
             vol.Optional("offset", default=0): cv.positive_int,
             vol.Optional("limit", default=50): vol.All(vol.Coerce(int), vol.Range(min=1, max=100)),

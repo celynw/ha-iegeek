@@ -183,6 +183,16 @@ Enable **Cache only** to avoid waking the camera. Check `total` before
 using the list. A null total means the date is missing from the cache or
 has expired. Zero means a successful query found no clips.
 
+Enable **Include motion reports** to add `motion_reports` to each clip.
+Each entry has a UTC `received` time, `type` and `sequence`. This uses the
+same local history as the motion calendar, with no extra camera request.
+A null value means the listener is disabled. An empty list means no
+retained report fell within the clip. Receipt time in Home Assistant's
+time zone must fall at or after the camera start and before the end.
+Clock differences, repeated daylight-saving hours and delayed reports
+can produce misleading matches. A report does not identify the cause
+of a recording. Leave this option off for the original response.
+
 The default page contains up to 50 clips. Set `limit` from 1 to 100 and
 pass `next_offset` as `offset` until it is null. An empty day returns an
 empty list. New recordings can shift pages after the cache expires.

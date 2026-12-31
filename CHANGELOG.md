@@ -4,6 +4,12 @@ We follow [Semantic Versioning](https://semver.org/). During initial development
 minor versions introduce features or breaking changes. Patch versions contain
 backward-compatible fixes. Breaking changes will include upgrade instructions.
 
+## 0.28.0
+
+- Add optional motion report times to List SD recordings. Combine with
+  Cache only to compare saved reports and clips without waking the camera.
+  The comparison assumes matching clocks and does not prove causation.
+
 ## 0.27.0
 
 - Show saved camera profile choices in standalone diagnostics even when

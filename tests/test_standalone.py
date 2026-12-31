@@ -148,6 +148,23 @@ async def check_player(hass, hass_client, hass_ws_client, settings, before_play=
                 "start": "2026-12-02T11:00:00", "seconds": 20,
                 "media_content_id": f"media-source://iegeek/{folder}/2026-12-02T11:00:00/20",
             }]
+            async def annotated():
+                return await listing("2026-12-02", include_motion=True, cache_only=True)
+
+            assert (await annotated())["clips"][0]["motion_reports"] is None
+            from homeassistant.util import dt as dt_util
+            from datetime import datetime, timedelta
+            start = dt_util.as_utc(dt_util.as_local(datetime(2026, 12, 2, 11,
+                                      tzinfo=dt_util.DEFAULT_TIME_ZONE)))
+            history = [(start + timedelta(seconds=n), "pir", i)
+                       for i, n in enumerate((-1, 0, 6.5, 20), 1)]
+            with patch.object(entry.runtime_data, "cloud", Mock(push=True, motion_history=history)):
+                rows = (await annotated())["clips"]
+                assert rows[0]["motion_reports"] == [
+                    {"received": stamp.isoformat(), "type": kind, "sequence": seq}
+                    for stamp, kind, seq in history[1:3]]
+                assert rows[1]["motion_reports"] == []
+                assert await listing("2026-12-02", limit=1, cache_only=True) == first
             last = await listing("2026-12-02", offset=first["next_offset"])
             assert last["next_offset"] is None and last["clips"][0]["seconds"] == 10
             reads.assert_awaited_once()

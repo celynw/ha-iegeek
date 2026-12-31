@@ -66,6 +66,12 @@ list_sd_recordings:
           min: 1
           max: 100
           mode: box
+    include_motion:
+      name: Include motion reports
+      description: Show reports received during each clip by Home Assistant local time. Requires matching camera and Home Assistant clocks. No additional camera query.
+      default: false
+      selector:
+        boolean: {}
     cache_only:
       name: Cache only
       description: Never wake the camera. A null total means no fresh listing is cached.

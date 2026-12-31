@@ -111,7 +111,18 @@ class DirectCamera(Camera):
         }
         self.async_write_ha_state()
 
-    async def async_list_sd_recordings(self, day, offset, limit, cache_only):
+    def _motion_reports(self):
+        """Snapshot local receipt times once per page, retaining UTC for callers."""
+        from homeassistant.util.dt import as_local
+
+        cloud = self._relay.cloud
+        if not cloud or not cloud.push:
+            return None
+        return [(as_local(stamp).replace(tzinfo=None),
+                 {"received": stamp.isoformat(), "type": kind, "sequence": sequence})
+                for stamp, kind, sequence in cloud.motion_history]
+
+    async def async_list_sd_recordings(self, day, offset, limit, cache_only, include_motion=False):
         """Return a page of camera-clock clips without downloading video."""
         from homeassistant.components.media_source import generate_media_source_id
         from .backend import BackendProtocolError, BackendUnavailable
@@ -124,6 +135,7 @@ class DirectCamera(Camera):
             raise HomeAssistantError(str(exc)) from exc
         if clips is None:
             return {"day": day.isoformat(), "total": None, "next_offset": None, "clips": []}
+        reports = self._motion_reports() if include_motion else None
         end = offset + limit
         return {
             "day": day.isoformat(),
@@ -133,6 +145,10 @@ class DirectCamera(Camera):
                 {
                     "start": clip.start.isoformat(),
                     "seconds": clip.seconds,
+                    **({"motion_reports": None if reports is None else [
+                        row for local, row in reports
+                        if 0 <= (local - clip.start).total_seconds() < clip.seconds
+                    ]} if include_motion else {}),
                     "media_content_id": generate_media_source_id(
                         DOMAIN, f"{self._entry_id}/sd/{clip.identifier}"
                     ),
