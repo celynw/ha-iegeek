@@ -314,6 +314,7 @@ async def test_optional_vendor(hass, monkeypatch, hass_client):
     assert device_id
     def lookup(suffix):
         return hass.states.get(next(e.entity_id for e in ids if e.unique_id.endswith(suffix)))
+    assert all(lookup(":vendor_" + code).state == "unknown" for code in ("106", "150", "151"))
     assert lookup(":vendor_request_102").state == "Off"
     assert lookup(":vendor_request_103").state == "On"
     flicker = lookup(":vendor_request_202")
@@ -644,7 +645,18 @@ async def test_optional_vendor(hass, monkeypatch, hass_client):
     resumed.motion("pir")
     assert resumed.motion_history[-1][2] == saved[-1][2] + 1
     count = client.set_device_config.call_count
+    client.get_device_config.return_value["iot"].update({"106": "0", "150": 1, "151": "6"})
+    reads_before = client.get_device_config.call_count
     await options(vendor=True, motion_push=True, vendor_controls=False)
+    assert client.get_device_config.call_count == reads_before + 1
+    assert {"106", "150", "151"} <= set(client.get_device_config.call_args.args[1])
+    assert lookup(":vendor_106").state == "off"
+    assert lookup(":vendor_150").state == "on"
+    assert lookup(":vendor_151").state == "6"
+    assert client.set_device_config.call_count == count
+    client.get_device_config.return_value["iot"].update({"106": 2, "150": 9, "151": 11})
+    await entry.runtime_data.cloud.refresh()
+    assert all(lookup(":vendor_" + code).state == "unknown" for code in ("106", "150", "151"))
     assert resumed.closed and not resumed.listeners
     assert hass.states.get(volume.entity_id) is None or hass.states.is_state(volume.entity_id, "unavailable")
     assert not set(cloud.BASIC_FLAGS).intersection(client.get_device_config.call_args.args[1])

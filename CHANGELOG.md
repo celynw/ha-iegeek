@@ -4,6 +4,12 @@ We follow [Semantic Versioning](https://semver.org/). During initial development
 minor versions introduce features or breaking changes. Patch versions contain
 backward-compatible fixes. Breaking changes will include upgrade instructions.
 
+## 0.30.0
+
+- Add read-only motion detection, PIR detection and PIR sensitivity
+  sensors to vendor status. They share the existing refresh and work
+  with camera setting requests disabled.
+
 ## 0.29.0
 
 - In Media, show SD clips that cover a motion report's receipt time

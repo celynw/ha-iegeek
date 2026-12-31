@@ -267,6 +267,12 @@ only its supported settings flags from that response. A change reloads
 the camera and can interrupt playback. The option resets after use.
 An expired session still needs sign-in. No camera settings are sent.
 
+- **Motion detection**, **PIR detection** and **PIR sensitivity** show
+  the last vendor report even with setting requests disabled. Check
+  **Last vendor refresh** for its age. The switches reported by the
+  vendor can differ from each other and from the camera's local state.
+  Sensitivity runs from 1 to 10. Missing or unsupported values show as
+  unknown. These readings cannot confirm a trigger or an SD recording.
 - Battery, charging, Wi-Fi strength and SD status come from the vendor's
   last reported values. **SD card free** shows a percentage only when a
   healthy card reports comparable total and remaining capacities. Its

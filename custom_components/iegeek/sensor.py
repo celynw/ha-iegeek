@@ -20,6 +20,9 @@ async def async_setup_entry(hass, entry, async_add_entities):
                 ("1007", "Wi-Fi strength", None, PERCENTAGE),
                 ("114", "SD card", None, None),
                 ("sd_free", "SD card free", None, PERCENTAGE),
+                ("106", "Motion detection", None, None),
+                ("150", "PIR detection", None, None),
+                ("151", "PIR sensitivity", None, None),
                 ("140", "SD recording", None, None),
                 ("105", "SD recording length", None, "s"),
                 ("status", "Vendor status", None, None),
@@ -374,7 +377,9 @@ class CloudReading(SensorEntity):
             return dict(enumerate(CHARGE_STATES)).get(value)
         if self.field == "114":
             return dict(enumerate(SD_STATES)).get(value)
-        if self.field == "140":
+        if self.field == "151":
+            return value if value is not None and 1 <= value <= 10 else None
+        if self.field in ("106", "140", "150"):
             return {0: "off", 1: "on"}.get(value)
         if self.field == "105":
             return {5: 10, 3: 20}.get(value)
