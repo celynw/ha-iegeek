@@ -40,9 +40,10 @@ def _video(identifier, title):
     )
 
 
-def _sd_video(entry_id, clip):
+def _sd_video(entry_id, clip, *, covers_report=False):
+    label = "Includes report time" if covers_report else "SD recording"
     return _video(f"{entry_id}/sd/{clip.identifier}",
-                  f"SD recording · {clip.seconds}s · {clip.start:%Y-%m-%d %H:%M:%S} camera time")
+                  f"{label} · {clip.seconds}s · {clip.start:%Y-%m-%d %H:%M:%S} camera time")
 
 
 def _sd_card(hass, entry_id):
@@ -263,14 +264,21 @@ class IeGeekMediaSource(MediaSource):
             raise BrowseError(str(exc)) from exc
         if _sd_card(self.hass, entry_id) is not card:
             raise BrowseError("The camera's SD card is unavailable")
-        by_time = sorted(clips, key=lambda clip: abs(clip.start - target))
-        children = [_sd_video(entry_id, clip) for clip in by_time]
+        covering = []
+        other = []
+        for clip in sorted(clips, key=lambda clip: abs(clip.start - target)):
+            if 0 <= (target - clip.start).total_seconds() < clip.seconds:
+                covering.append(_sd_video(entry_id, clip, covers_report=True))
+            else:
+                other.append(_sd_video(entry_id, clip))
+        children = covering + other
+        order = "Clips covering report time first" if covering else "No clip covers report time on this date"
         if target.hour == 0 and target.date() > date.min:
             previous = (target.date() - timedelta(days=1)).isoformat()
             children.append(_directory(f"{entry_id}/sd/{previous}", f"Check previous day · {previous}"))
         if not children:
             raise BrowseError("No recordings found for this date. Recent recordings may still be saving.")
-        return _directory(f"{root}/{key}", f"{title} · Nearest start times first", children)
+        return _directory(f"{root}/{key}", f"{title} · {order}", children)
 
     async def _browse_sd(self, entry_id, path):
         card = _sd_card(self.hass, entry_id)

@@ -423,6 +423,21 @@ async def test_optional_vendor(hass, monkeypatch, hass_client):
         assert choices[closest] in result.children[0].title
         assert "camera time" in result.children[0].title
         assert (await media.async_resolve_media(result.children[0])).mime_type == "video/mp4"
+        from custom_components.iegeek.media_source import SdClip
+        stamp = target.replace(tzinfo=None, microsecond=0)
+        covering = SdClip(stamp - timedelta(seconds=8), 10)
+        later = SdClip(stamp + timedelta(seconds=2), 10)
+        with patch.object(card, "day", AsyncMock(return_value=[later, covering])):
+            overlap = await media.async_browse_media(report)
+            assert overlap.children[0].identifier.endswith(covering.identifier)
+            assert "Includes report time" in overlap.children[0].title
+            assert overlap.children[1].identifier.endswith(later.identifier)
+            assert "Includes report time" not in overlap.children[1].title
+            with patch("custom_components.iegeek.media_source.as_local",
+                       return_value=target.replace(microsecond=0) + timedelta(seconds=12)):
+                gap = await media.async_browse_media(report)
+                assert "No clip covers report time" in gap.title
+                assert gap.children[0].identifier.endswith(later.identifier)
         midnight = target.replace(hour=0, minute=0, second=3)
         with patch("custom_components.iegeek.media_source.as_local", return_value=midnight):
             early = await media.async_browse_media(report)

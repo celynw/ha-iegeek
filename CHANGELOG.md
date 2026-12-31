@@ -4,6 +4,12 @@ We follow [Semantic Versioning](https://semver.org/). During initial development
 minor versions introduce features or breaking changes. Patch versions contain
 backward-compatible fixes. Breaking changes will include upgrade instructions.
 
+## 0.29.0
+
+- In Media, show SD clips that cover a motion report's receipt time
+  before clips that only start nearby. Flag gaps while keeping the day's
+  other clips available. This uses the existing listing and adds no wake.
+
 ## 0.28.0
 
 - Add optional motion report times to List SD recordings. Combine with

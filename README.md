@@ -205,8 +205,10 @@ to 30 minutes. The camera may overwrite footage before a refresh.
 With vendor motion events enabled, **Find SD recordings by motion
 report** appears in **ieGeek recordings** after the first report. The
 report list is local. Choosing one can wake the camera to read that
-day directly, skipping the month scan. It lists the day’s clips nearest
-the receipt time first. Home Assistant uses its own time zone for reports
+day directly, skipping the month scan. Clips that span the receipt time appear
+first, labelled **Includes report time**. The remaining clips follow
+in order of nearest start time. If none cover the report time, the
+folder says so and keeps the rest of the day available. Home Assistant uses its own time zone for reports
 and the camera’s clock for clips. A delayed report or clock difference
 can put the relevant recording elsewhere. During the first hour after
 midnight you can also check the previous day.
