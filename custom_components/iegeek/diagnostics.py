@@ -26,6 +26,8 @@ async def async_get_config_entry_diagnostics(hass, entry):
         },
         "vendor": None if cloud is None else {
             "status": cloud.status,
+            "controls_enabled": cloud.controls,
+            "profile_choices": cloud.profile_choices(),
             "last_refresh": cloud.observed.isoformat() if cloud.observed else None,
             "refresh_pending": cloud.cancel_pending is not None,
             "motion_enabled": cloud.push,

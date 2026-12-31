@@ -355,6 +355,15 @@ async def test_optional_vendor(hass, monkeypatch, hass_client):
     assert writes == [lookup(":vendor_connected").entity_id]
     writes.clear()
     report = await async_get_config_entry_diagnostics(hass, entry)
+    assert report["vendor"]["controls_enabled"]
+    assert report["vendor"]["profile_choices"]["Anti-flicker"] == ["50 Hz", "60 Hz"]
+    assert "PIR sensitivity" not in report["vendor"]["profile_choices"]
+    state.controls = False
+    disabled = await async_get_config_entry_diagnostics(hass, entry)
+    assert not disabled["vendor"]["controls_enabled"]
+    assert disabled["vendor"]["profile_choices"] == report["vendor"]["profile_choices"]
+    assert not state.setting_choices("Anti-flicker")
+    state.controls = True
     browser = await hass_client()
     async with browser.get(f"/api/diagnostics/config_entry/{entry.entry_id}") as response:
         assert response.status == 200

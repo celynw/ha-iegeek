@@ -368,6 +368,11 @@ Open **Settings → Devices & services → ieGeek Local**, then choose
 **Download diagnostics** from the camera entry menu. This reads existing
 Home Assistant state without starting video or contacting ieGeek.
 
+- **vendor.profile_choices** lists the dropdown options supported by the
+  saved camera profile, even with setting requests disabled. These are
+  choices, not current values. An older session can lack capability data.
+  Use **Refresh camera capabilities once** to update it.
+  **vendor.controls_enabled** shows whether setting requests are allowed.
 - **video** shows playback mode, connection state, subscriptions, retries
   and first frame timing. One viewer can use two subscriptions during
   Automatic playback. An idle connection does not prove physical sleep.

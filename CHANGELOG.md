@@ -4,6 +4,12 @@ We follow [Semantic Versioning](https://semver.org/). During initial development
 minor versions introduce features or breaking changes. Patch versions contain
 backward-compatible fixes. Breaking changes will include upgrade instructions.
 
+## 0.27.0
+
+- Show saved camera profile choices in standalone diagnostics even when
+  setting requests are disabled. Downloading diagnostics makes no network
+  requests and leaves camera settings unchanged.
+
 ## 0.26.0
 
 - Add opt-in vendor image rotation, status indicator and anti-flicker

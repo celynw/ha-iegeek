@@ -46,6 +46,29 @@ REQUESTS = {
 }
 
 
+def _setting_choices(saved, name):
+    sound_light = saved.get("sound_light") is True
+    code, choices = REQUESTS[name]
+    if code in BASIC_FLAGS:
+        flags = saved.get("basic_features", {})
+        mask = flags.get(BASIC_FLAGS[code], 0)
+        if code == "202":
+            # The app assigns bits to 50 Hz, 60 Hz, Auto, then Off.
+            bits = (8, 1, 2, 4)
+            return {key: value for key, value in choices.items() if mask & bits[value]}
+        return choices if mask else {}
+    if code == "325":
+        mask = saved.get("alarm_duration_mask", 0) if sound_light else 0
+        return {label: value for label, value in choices.items() if mask & (1 << value)}
+    if code in ALARM_CODES and not sound_light:
+        return {}
+    if code == "201" and not (saved.get("alarm_modes") is True):
+        return {}
+    if code == "178":
+        mask = saved.get("alarm_interval_mask", 0)
+        return {label: value for label, value in choices.items() if mask & (1 << value)}
+    return choices
+
 def account(email, password):
     from cloudedge.client import AppProfile, CloudEdgeClient
 
@@ -402,26 +425,13 @@ class Cloud:
         return self.sound_light and self.saved.get("red_blue_alarm") is True
 
     def setting_choices(self, name):
-        code, choices = REQUESTS[name]
-        if code in BASIC_FLAGS:
-            flags = self.saved.get("basic_features", {}) if self.controls else {}
-            mask = flags.get(BASIC_FLAGS[code], 0)
-            if code == "202":
-                # The app assigns bits to 50 Hz, 60 Hz, Auto, then Off.
-                bits = (8, 1, 2, 4)
-                return {key: value for key, value in choices.items() if mask & bits[value]}
-            return choices if mask else {}
-        if code == "325":
-            mask = self.saved.get("alarm_duration_mask", 0) if self.sound_light else 0
-            return {label: value for label, value in choices.items() if mask & (1 << value)}
-        if code in ALARM_CODES and not self.sound_light:
-            return {}
-        if code == "201" and not self.alarm_modes:
-            return {}
-        if code == "178":
-            mask = self.saved.get("alarm_interval_mask", 0) if self.controls else 0
-            return {label: value for label, value in choices.items() if mask & (1 << value)}
-        return choices
+        return _setting_choices(self.saved if self.controls else {}, name)
+
+    def profile_choices(self):
+        """List only profile-dependent choices, independent of write permission."""
+        return {name: list(options) for name in REQUESTS
+                if not _setting_choices({}, name)
+                and (options := _setting_choices(self.saved, name))}
 
     @property
     def status_codes(self):
