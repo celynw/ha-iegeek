@@ -24,7 +24,7 @@ from .timeline import SDTimeline
 CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
 PLATFORMS = (Platform.BUTTON, Platform.CALENDAR, Platform.CAMERA, Platform.EVENT, Platform.IMAGE, Platform.SELECT, Platform.SENSOR, Platform.SWITCH)
 def standalone_platforms(entry):
-    platforms = [Platform.CAMERA, Platform.SENSOR, Platform.BUTTON]
+    platforms = [Platform.CAMERA, Platform.SENSOR, Platform.BUTTON, Platform.IMAGE]
     if entry.runtime_data.cloud:
         if entry.runtime_data.cloud.push:
             platforms.extend((Platform.EVENT, Platform.CALENDAR))
@@ -42,6 +42,13 @@ async def async_setup(hass, config):
     await hass.http.async_register_static_paths([
         StaticPathConfig("/iegeek/human-area.js", str(Path(__file__).with_name("human-area.js")), False)
     ])
+    async_register_platform_entity_service(
+        hass, DOMAIN, "load_sd_image", entity_domain="image", func="async_load_sd_image",
+        schema={
+            vol.Required("media_content_id"): cv.string,
+            vol.Optional("cache_only", default=True): cv.boolean,
+        },
+    )
     for name, schema in (
         ("set_human_area", {vol.Required("points"): vol.All([int], vol.Length(min=16, max=16))}),
         ("clear_human_area", {}),

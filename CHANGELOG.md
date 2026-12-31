@@ -4,6 +4,12 @@ We follow [Semantic Versioning](https://semver.org/). During initial development
 minor versions introduce features or breaking changes. Patch versions contain
 backward-compatible fixes. Breaking changes will include upgrade instructions.
 
+## 0.31.0
+
+- Select an SD recording to show its first frame in a separate image
+  entity. Load SD recording image defaults to cached video only. Allow
+  a full clip download explicitly to fetch an uncached recording.
+
 ## 0.30.0
 
 - Add read-only motion detection, PIR detection and PIR sensitivity

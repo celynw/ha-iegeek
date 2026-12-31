@@ -489,9 +489,14 @@ class DirectCard(SdCard):
                 return {"days": [d.day for d in days]}
             return {"intervals": await self.execute(Operation(day=date.fromisoformat(value)))}
 
-    async def prepare(self, clip):
+    def cached_file(self, clip):
+        """Return a completed local copy without starting a transfer."""
         if cached := self._clips.get(clip):
             self._clips.move_to_end(clip)
+        return cached
+
+    async def prepare(self, clip):
+        if cached := self.cached_file(clip):
             return cached.stem
         return await self._read(("clip", clip), self._prepare)
 

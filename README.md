@@ -183,6 +183,23 @@ Enable **Cache only** to avoid waking the camera. Check `total` before
 using the list. A null total means the date is missing from the cache or
 has expired. Zero means a successful query found no clips.
 
+### Picture from an SD recording
+
+Run **Load SD recording image** on the **ieGeek SD recording image**
+entity. Paste the clip's `media_content_id` from **List SD recordings**.
+**Cache only** defaults to on. Play the clip first or disable that option
+to allow downloading the full clip, which may wake the camera and needs
+vendor signaling. A cached list alone contains no video.
+
+The image shows the first decoded frame, which can precede visible motion.
+It stays in memory until another selection succeeds or the integration
+reloads. Check `recording_start` (camera time) and `recording_seconds`
+to identify it. A failed selection leaves the previous image in place.
+Reading the image never starts live view or contacts the camera.
+Home Assistant users with image access can see the selected picture.
+
+### Motion reports and paging
+
 Enable **Include motion reports** to add `motion_reports` to each clip.
 Each entry has a UTC `received` time, `type` and `sequence`. This uses the
 same local history as the motion calendar, with no extra camera request.

@@ -38,6 +38,26 @@ check_sd_year:
           max: 9999
           mode: box
 
+load_sd_image:
+  name: Load SD recording image
+  description: Show the first frame of a selected recording. Disable Cache only to allow a full clip download that can wake the camera.
+  target:
+    entity:
+      integration: iegeek
+      domain: image
+  fields:
+    media_content_id:
+      name: Recording
+      description: Use the media_content_id from List SD recordings for this camera.
+      required: true
+      selector:
+        text: {}
+    cache_only:
+      name: Cache only
+      description: Require an already downloaded clip. A cached listing alone is insufficient.
+      default: true
+      selector:
+        boolean: {}
 list_sd_recordings:
   name: List SD recordings
   description: List playback clips for one day on a standalone camera, newest first. May wake the camera. Close live view first.

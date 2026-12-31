@@ -242,6 +242,30 @@ async def check_player(hass, hass_client, hass_ws_client, settings, before_play=
                 later = await source.async_resolve_media(other)
                 assert later.url != resolved.url
                 execute.assert_not_awaited()
+                image_id, = [e.entity_id for e in entities if e.unique_id.endswith(":sd_image")]
+                async def load_image(identifier, **kwargs):
+                    await hass.services.async_call("iegeek", "load_sd_image", {
+                        "entity_id": image_id, "media_content_id": identifier, **kwargs,
+                    }, blocking=True)
+
+                uri = "media-source://iegeek/" + other.identifier
+                with pytest.raises(HomeAssistantError, match="this camera"):
+                    await load_image(uri.replace(entry.entry_id, "another"), cache_only=False)
+                with pytest.raises(HomeAssistantError, match="not cached"):
+                    await load_image(uri)
+                execute.assert_not_awaited()
+                await asyncio.gather(load_image(uri, cache_only=False), load_image(uri, cache_only=False))
+                execute.assert_awaited_once()
+                state = hass.states.get(image_id)
+                assert state.attributes["recording_start"] == "2026-12-01T12:01:00"
+                assert state.attributes["recording_seconds"] == 5
+                async with client.get(f"/api/image_proxy/{image_id}") as still:
+                    assert still.status == 200 and still.content_type == "image/jpeg"
+                    assert Image.open(io.BytesIO(await still.read())).size == (320, 240)
+                with pytest.raises(HomeAssistantError, match="not cached"):
+                    await load_image("media-source://iegeek/" + item.identifier)
+                assert hass.states.get(image_id).state == state.state
+                assert len(sessions) == 1
                 async with client.get(later.url) as response:
                     assert response.status == 200
                     assert "no-store" in response.headers["Cache-Control"]
@@ -256,6 +280,9 @@ async def check_player(hass, hass_client, hass_ws_client, settings, before_play=
                     assert response.status == 200
                     await response.read()
                 assert execute.await_args.args[0].clip.start.minute == 0
+                await load_image("media-source://iegeek/" + item.identifier)
+                assert execute.await_count == 2
+                assert hass.states.get(image_id).attributes["recording_start"] == "2026-12-01T12:00:00"
                 root = await source.async_browse_media(Mock(identifier=None))
                 assert [item.title for item in root.children] == ["SD card", "Cached SD recordings"]
                 local_folder = root.children[1]
