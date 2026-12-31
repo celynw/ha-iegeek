@@ -40,7 +40,7 @@ check_sd_year:
 
 load_sd_image:
   name: Load SD recording image
-  description: Show the first frame of a selected recording. Disable Cache only to allow a full clip download that can wake the camera.
+  description: Show a frame or a sequence of frames from an SD recording. Disable Cache only to allow a full clip download that can wake the camera.
   target:
     entity:
       integration: iegeek
@@ -52,6 +52,23 @@ load_sd_image:
       required: true
       selector:
         text: {}
+    offset_seconds:
+      name: Start within recording
+      description: Seconds from the start, less than the recording duration.
+      default: 0
+      selector:
+        number:
+          min: 0
+          max: 119.9
+          step: 0.1
+          mode: box
+          unit_of_measurement: s
+    contact_sheet:
+      name: Show a sequence
+      description: Show up to six labelled pictures, one per second from the selected start.
+      default: false
+      selector:
+        boolean: {}
     cache_only:
       name: Cache only
       description: Require an already downloaded clip. A cached listing alone is insufficient.

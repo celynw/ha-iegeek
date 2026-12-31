@@ -191,7 +191,13 @@ entity. Paste the clip's `media_content_id` from **List SD recordings**.
 to allow downloading the full clip, which may wake the camera and needs
 vendor signaling. A cached list alone contains no video.
 
-The image shows the first decoded frame, which can precede visible motion.
+The default is the first frame. Set **Start within recording** to a time
+in seconds to see a later frame. Turn on **Show a sequence** for up to six
+pictures at one-second intervals from that point. Labels and the
+`frame_offsets` attribute show actual video times relative to the clip
+start. Each selection uses the first available frame at or after its
+target. Near the end there may be fewer pictures or no frame available.
+These times cannot establish which movement triggered a recording.
 It stays in memory until another selection succeeds or the integration
 reloads. Check `recording_start` (camera time) and `recording_seconds`
 to identify it. A failed selection leaves the previous image in place.

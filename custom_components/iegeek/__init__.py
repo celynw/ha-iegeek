@@ -46,6 +46,8 @@ async def async_setup(hass, config):
         hass, DOMAIN, "load_sd_image", entity_domain="image", func="async_load_sd_image",
         schema={
             vol.Required("media_content_id"): cv.string,
+            vol.Optional("offset_seconds", default=0): vol.All(vol.Coerce(float), vol.Range(min=0, max=120)),
+            vol.Optional("contact_sheet", default=False): cv.boolean,
             vol.Optional("cache_only", default=True): cv.boolean,
         },
     )

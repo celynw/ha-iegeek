@@ -23,14 +23,43 @@ async def async_setup_entry(hass, entry, async_add_entities):
         async_add_entities([ManualSnapshot(hass, entry)])
 
 
-def _first_frame(path):
+def _recording_picture(path, offset, sequence, duration):
+    """Use playback timestamps, including when frames arrive at irregular intervals."""
     import av
+    from PIL import Image, ImageDraw, ImageFont, ImageOps
 
+    times = []
+    if sequence:
+        sheet = Image.new("RGB", (1440, 612), "#101722")
+        draw = ImageDraw.Draw(sheet)
+        font = ImageFont.load_default(size=21)
     with av.open(str(path), format="mp4") as source:
-        frame = next(source.decode(video=0))
-        output = io.BytesIO()
-        frame.to_image().save(output, format="JPEG", quality=88)
-        return output.getvalue()
+        stream = source.streams.video[0]
+        origin = stream.start_time or 0
+        # Seeking in remuxed camera clips can skip to a later keyframe.
+        # Decode in order and only convert the selected frames to RGB.
+        for frame in source.decode(video=0):
+            if frame.pts is None:
+                continue
+            elapsed = float((frame.pts - origin) * frame.time_base)
+            if elapsed < offset + len(times) or elapsed >= duration:
+                continue
+            picture = frame.to_image()
+            if sequence:
+                x, y = len(times) % 3 * 480, len(times) // 3 * 306
+                tile = ImageOps.contain(picture, (480, 270))
+                sheet.paste(tile, (x + (480 - tile.width) // 2, y + (270 - tile.height) // 2))
+                draw.text((x + 14, y + 276), f"+{elapsed:.2f} s", fill="white", font=font)
+            times.append(round(elapsed, 3))
+            if not sequence or len(times) == 6 or offset + len(times) >= duration:
+                break
+    if not times:
+        raise ValueError("No frame at this position")
+    output = io.BytesIO()
+    if sequence:
+        picture = sheet.crop((0, 0, min(3, len(times)) * 480, 306 if len(times) <= 3 else 612))
+    picture.save(output, format="JPEG", quality=88)
+    return output.getvalue(), times
 
 
 class RecordingImage(ImageEntity):
@@ -48,6 +77,8 @@ class RecordingImage(ImageEntity):
         self._lock = asyncio.Lock()
         self._jpeg = None
         self._clip = None
+        self._selection = None
+        self._times = []
 
     async def async_image(self):
         return self._jpeg
@@ -57,9 +88,10 @@ class RecordingImage(ImageEntity):
         if self._clip is None:
             return {}
         return {"recording_start": self._clip.start.isoformat(),
-                "recording_seconds": self._clip.seconds}
+                "recording_seconds": self._clip.seconds,
+                "frame_offsets": self._times}
 
-    async def async_load_sd_image(self, media_content_id, cache_only):
+    async def async_load_sd_image(self, media_content_id, cache_only, offset_seconds, contact_sheet):
         try:
             if not media_content_id.startswith(self._prefix):
                 raise ValueError
@@ -67,8 +99,11 @@ class RecordingImage(ImageEntity):
         except ValueError as exc:
             raise ServiceValidationError("Choose an SD recording from this camera") from exc
 
+        if not 0 <= offset_seconds < clip.seconds:
+            raise ServiceValidationError("Choose a time within the recording")
+        selection = (clip, offset_seconds, contact_sheet)
         async with self._lock:
-            if self._clip == clip:
+            if self._selection == selection:
                 return
             try:
                 path = self._card.cached_file(clip)
@@ -79,10 +114,14 @@ class RecordingImage(ImageEntity):
             if path is None:
                 raise HomeAssistantError("The selected SD recording is not cached")
             try:
-                jpeg = await self.hass.async_add_executor_job(_first_frame, path)
+                jpeg, times = await self.hass.async_add_executor_job(
+                    _recording_picture, path, offset_seconds, contact_sheet, clip.seconds
+                )
             except Exception as exc:
                 raise HomeAssistantError("Cannot decode the selected SD recording") from exc
             self._jpeg = jpeg
+            self._selection = selection
+            self._times = times
             self._clip = clip
             self._attr_image_last_updated = datetime.now(UTC)
             self.async_write_ha_state()

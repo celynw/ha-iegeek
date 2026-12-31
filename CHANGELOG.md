@@ -4,6 +4,12 @@ We follow [Semantic Versioning](https://semver.org/). During initial development
 minor versions introduce features or breaking changes. Patch versions contain
 backward-compatible fixes. Breaking changes will include upgrade instructions.
 
+## 0.32.0
+
+- Choose a later frame or a labelled sequence in Load SD recording image.
+  Existing calls still show the first frame. Changing the selection
+  reuses the cached clip while available.
+
 ## 0.31.0
 
 - Select an SD recording to show its first frame in a separate image

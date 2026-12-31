@@ -265,6 +265,18 @@ async def check_player(hass, hass_client, hass_ws_client, settings, before_play=
                 with pytest.raises(HomeAssistantError, match="not cached"):
                     await load_image("media-source://iegeek/" + item.identifier)
                 assert hass.states.get(image_id).state == state.state
+                assert state.attributes["frame_offsets"] == [0]
+                with pytest.raises(HomeAssistantError, match="within"):
+                    await load_image(uri, offset_seconds=5, cache_only=False)
+                await load_image(uri, offset_seconds=1.1)
+                assert hass.states.get(image_id).attributes["frame_offsets"] == [1.12]
+                await load_image(uri, contact_sheet=True)
+                assert hass.states.get(image_id).attributes["frame_offsets"] == [0, 1, 2, 3, 4]
+                async with client.get(f"/api/image_proxy/{image_id}") as still:
+                    assert Image.open(io.BytesIO(await still.read())).size == (1440, 612)
+                await load_image(uri, offset_seconds=4.5, contact_sheet=True)
+                assert hass.states.get(image_id).attributes["frame_offsets"] == [4.52]
+                execute.assert_awaited_once()
                 assert len(sessions) == 1
                 async with client.get(later.url) as response:
                     assert response.status == 200
