@@ -5,7 +5,7 @@ import re
 import voluptuous as vol
 from homeassistant.helpers import selector
 
-from .cloud import account, camera_session
+from .cloud import account, camera_session, phone_choices, push_in_use
 from .paired import InvalidAddress, _address, load_profile, with_lan_address
 
 
@@ -127,6 +127,9 @@ class OwnerSetup:
         if user_input is not None:
             try:
                 settings = await with_lan_address(self.hass, user_input)
+                self._phone = settings.pop("motion_phone", "off")
+                if self._phone != "off":
+                    settings["keep_status"] = True
                 if self._suggestion and settings["camera_ip"] == self._suggestion.ip:
                     settings["camera_mac"] = self._suggestion.macaddress
                     settings["auto_bind"] = not user_input.get("bind_ip", "").strip()
@@ -143,11 +146,12 @@ class OwnerSetup:
             else:
                 if self._choices:
                     self._pair_session = None
-                    self._keep_status = user_input.get("keep_status", False)
+                    self._keep_status = settings.get("keep_status", False)
                     return await self.async_step_camera()
                 errors["base"] = "no_cameras"
         schema = vol.Schema({
             vol.Optional("keep_status", default=False): bool,
+            vol.Optional("motion_phone", default="off"): vol.In(phone_choices(self.hass)),
             vol.Required("email"): str,
             vol.Required("password"): selector.TextSelector(
                 selector.TextSelectorConfig(type=selector.TextSelectorType.PASSWORD)),
@@ -156,7 +160,7 @@ class OwnerSetup:
         })
         suggested = {"camera_ip": self._suggestion.ip} if self._suggestion else {}
         if user_input:
-            suggested.update({key: user_input[key] for key in ("camera_ip", "bind_ip", "keep_status")
+            suggested.update({key: user_input[key] for key in ("camera_ip", "bind_ip", "keep_status", "motion_phone")
                               if key in user_input})
         step = "owner"
         if self._pair_session is not None:
@@ -169,6 +173,7 @@ class OwnerSetup:
         if user_input is None:
             return self.async_show_form(step_id="video_only", data_schema=vol.Schema({}))
         self._keep_status = False
+        self._phone = "off"
         return await self.async_step_camera({"camera": next(iter(self._choices))})
 
     async def async_step_camera(self, user_input=None):
@@ -183,7 +188,12 @@ class OwnerSetup:
                 for entry in self._async_current_entries()
             ):
                 return self.async_abort(reason="already_configured")
-            return await self._create_live(settings, config, session)
+            options = {}
+            if self._phone != "off" and session is not None:
+                if push_in_use(self._async_current_entries(), session):
+                    return self.async_abort(reason="push_in_use")
+                options.update(motion_push=True, motion_phone=self._phone)
+            return await self._create_live(settings, config, session, options)
         labels = {key: item[0] for key, item in self._choices.items()}
         return self.async_show_form(step_id="camera", data_schema=vol.Schema({
             vol.Required("camera"): vol.In(labels),

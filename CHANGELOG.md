@@ -4,6 +4,12 @@ We follow [Semantic Versioning](https://semver.org/). During initial development
 minor versions introduce features or breaking changes. Patch versions contain
 backward-compatible fixes. Breaking changes will include upgrade instructions.
 
+## 0.34.0
+
+- Choose a Companion App phone during account setup or in Configure.
+  Motion alerts can include a matching SD picture without importing a
+  blueprint. Existing installations keep their current behavior.
+
 ## 0.33.0
 
 - Add Load motion image for a retained vendor report and optional

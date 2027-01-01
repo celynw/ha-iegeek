@@ -36,13 +36,13 @@ class IeGeekConfigFlow(OwnerSetup, ConfigFlow, domain=DOMAIN):
             return self.async_show_menu(step_id="user", menu_options=list(self.live_options))
         return await self.async_step_paired(user_input)
 
-    async def _create_live(self, settings, config, session=None):
+    async def _create_live(self, settings, config, session=None, options=None):
         await self.async_set_unique_id("camera:" + config["device"]["deviceUUID"])
         self._abort_if_unique_id_configured()
         data = {"vendor_live": settings}
         if session is not None:
             data["vendor_session"] = session
-        return self.async_create_entry(title="ieGeek live (vendor signaling)", data=data)
+        return self.async_create_entry(title="ieGeek live (vendor signaling)", data=data, options=options or {})
 
     async def async_step_reauth(self, entry_data):
         self._rejected_session = entry_data.get("vendor_session")
@@ -168,6 +168,8 @@ class PlaybackOptions(OptionsFlowWithReload):
     async def async_step_init(self, user_input=None):
         if "vendor_live" not in self.config_entry.data:
             return self.async_abort(reason="not_standalone")
+        from .cloud import phone_choices, push_in_use
+
         current = self.config_entry
         errors = {}
         enabled = "vendor_session" in current.data
@@ -177,9 +179,14 @@ class PlaybackOptions(OptionsFlowWithReload):
             password = values.pop("password", "")
             refresh = values.pop("refresh_features", False)
             data = dict(current.data)
+            if (not values.get("vendor") and values.get("motion_phone", "off") != "off"
+                    and not enabled):
+                errors["motion_phone"] = "phone_requires_vendor"
             if values.get("vendor"):
                 if values.get("motion_alerts") and not values.get("motion_push"):
                     errors["motion_alerts"] = "motion_required"
+                elif values.get("motion_phone", "off") != "off" and not values.get("motion_push"):
+                    errors["motion_phone"] = "motion_required"
                 elif email or password or not enabled:
                     if not email or not password:
                         errors["base"] = "login_required"
@@ -204,14 +211,12 @@ class PlaybackOptions(OptionsFlowWithReload):
                     except Exception:
                         errors["base"] = "features_failed"
                 if not errors and values.get("motion_push"):
-                    owner = data["vendor_session"]["session"]["userID"]
-                    for other in self.hass.config_entries.async_entries(DOMAIN):
-                        session = other.data.get("vendor_session", {}).get("session", {})
-                        if (other is not current and other.options.get("motion_push")
-                                and str(session.get("userID")) == str(owner)):
-                            errors["base"] = "push_in_use"
+                    if push_in_use(self.hass.config_entries.async_entries(DOMAIN),
+                                   data["vendor_session"], current):
+                        errors["base"] = "push_in_use"
             else:
                 data.pop("vendor_session", None)
+                values.pop("motion_phone", None)
                 for key in ("motion_push", "motion_alerts", "vendor_controls"):
                     values[key] = False
             if not errors:
@@ -234,6 +239,8 @@ class PlaybackOptions(OptionsFlowWithReload):
                 selector.TextSelectorConfig(type=selector.TextSelectorType.PASSWORD)),
             vol.Required("motion_push", default=defaults.get("motion_push", False)): bool,
             vol.Required("motion_alerts", default=defaults.get("motion_alerts", False)): bool,
+            vol.Required("motion_phone", default=defaults.get("motion_phone", "off")):
+                vol.In(phone_choices(self.hass, current.options.get("motion_phone", "off"))),
             vol.Required("vendor_controls", default=defaults.get("vendor_controls", False)): bool,
             **({vol.Optional("refresh_features", default=False): bool} if enabled else {}),
         }))

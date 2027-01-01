@@ -18,6 +18,7 @@ from .paired import load_profile
 _LOGGER = logging.getLogger(__name__)
 _ACTIVITY_INTERVAL = 3600
 _REPORT_DELAY = 10
+_PICTURE_DELAY = 20
 _LISTENER_RETRIES = (30, 120, 600)
 CODES = ("154", "156", "1007", "114", "115", "116", "140", "104", "105", "150", "151", "106", "108", "173", "174", "224")
 # Only the deliberately supported controls may write vendor properties.
@@ -210,6 +211,26 @@ def motion_store(hass, entry_id):
     return Store(hass, 1, f"{DOMAIN}.{entry_id}.vendor_motion", private=True, atomic_writes=True)
 
 
+def phone_choices(hass, current="off"):
+    """Only list individual Companion App actions, never the broadcast service."""
+    choices = {"off": "Off"}
+    for action in sorted(hass.services.async_services().get("notify", {})):
+        if action.startswith("mobile_app_"):
+            name = action.removeprefix("mobile_app_")
+            choices[action] = f"{name} · Text"
+            choices[f"{action}:picture"] = f"{name} · Text and SD picture"
+    if current not in choices:
+        choices[current] = f"{current} (unavailable)"
+    return choices
+
+
+def push_in_use(entries, session, current=None):
+    owner = str(session["session"]["userID"])
+    return any(other is not current and other.options.get("motion_push")
+               and str(other.data.get("vendor_session", {}).get("session", {}).get("userID")) == owner
+               for other in entries)
+
+
 class Cloud:
     def __init__(self, hass, entry):
         self.hass = hass
@@ -222,6 +243,7 @@ class Cloud:
         self.listeners = set()
         self.events = set()
         self.motion_history = deque(maxlen=500)
+        self.phone_tasks = set()
         self.motion_sequence = 0
         self._history_store = None
         self._history_changed = False
@@ -334,12 +356,61 @@ class Cloud:
         self.activity()
         for callback in tuple(self.events):
             callback(kind)
+        phone = self.entry.options.get("motion_phone", "off")
+        if self.push and phone.startswith("mobile_app_"):
+            task = self.entry.async_create_background_task(
+                self.hass, self._phone_alert(phone, *self.motion_history[-1]), "ieGeek phone alert"
+            )
+            self.phone_tasks.add(task)
+            task.add_done_callback(self.phone_tasks.discard)
         if self.entry.options.get("motion_alerts"):
             from homeassistant.components import persistent_notification
             persistent_notification.async_create(
                 self.hass, "The camera reported motion via ieGeek Cam.",
                 title=self.entry.title, notification_id=f"iegeek_motion_{self.entry.entry_id}",
             )
+
+    async def _phone_alert(self, phone, received, kind, sequence):
+        from homeassistant.helpers import entity_registry
+        from homeassistant.util.dt import as_local
+
+        service, _, mode = phone.partition(":")
+        tag = f"iegeek-{self.entry.entry_id}-{sequence}"
+        label = "PIR" if kind == "pir" else "Motion"
+        message = f"{label} report received at {as_local(received):%H:%M:%S}."
+
+        async def send(**extra):
+            await self.hass.services.async_call("notify", service, {
+                "title": self.entry.title, "message": message, "data": {"tag": tag, **extra},
+            }, blocking=True)
+
+        try:
+            await send()
+        except Exception:
+            _LOGGER.warning("Could not send the ieGeek phone alert")
+            return
+        if mode != "picture":
+            return
+        await asyncio.sleep(_PICTURE_DELAY)
+        if self.closed or not self.hass.services.has_service("notify", service):
+            return
+        image = entity_registry.async_get(self.hass).async_get_entity_id(
+            "image", DOMAIN, f"{self.entry.unique_id}:sd_image")
+        if not image or not self.hass.states.get(image):
+            return
+        try:
+            response = await self.hass.services.async_call(
+                DOMAIN, "load_motion_image", {"entity_id": image, "sequence": sequence,
+                                               "cache_only": False},
+                blocking=True, return_response=True,
+            )
+            result = response.get(image, {})
+            state = self.hass.states.get(image)
+            if (not self.closed and result.get("loaded") and result.get("sequence") == sequence
+                    and state and state.attributes.get("recording_start") == result["recording_start"]):
+                await send(image=f"/api/image_proxy/{image}", alert_once=True)
+        except Exception:
+            _LOGGER.warning("Could not add the SD picture to the ieGeek phone alert")
 
     def connection(self, connected):
         if not self.closed and self.connected != connected:
@@ -585,6 +656,10 @@ class Cloud:
 
     async def close(self):
         self.closed = True
+        for task in self.phone_tasks:
+            task.cancel()
+        if self.phone_tasks:
+            await asyncio.gather(*self.phone_tasks, return_exceptions=True)
         # Serialize unload with any delayed write already in the executor.
         if self._history_changed:
             await self._history_store.async_save(self._history_rows())

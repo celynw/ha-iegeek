@@ -275,6 +275,7 @@ async def test_optional_vendor(hass, monkeypatch, hass_client):
         "178": 0, "201": 2, "154": 27, "156": 2, "1007": 98, "114": 1, "105": 5,
         "115": "57.915G", "116": "57.914G"}}
     client.set_device_config.return_value = True
+    from custom_components.iegeek import owner  # Import before patching the status client.
     monkeypatch.setattr(cloud, "account", lambda *args: client)
     monkeypatch.setattr(CloudEdgeMqttListener, "start", lambda self: True)
     client.get_mqtt_config.return_value = dict(mqtt_host="fixture.invalid", mqtt_port=443,
@@ -677,7 +678,14 @@ async def test_optional_vendor(hass, monkeypatch, hass_client):
     count = client.set_device_config.call_count
     client.get_device_config.return_value["iot"].update({"106": "0", "150": 1, "151": "6"})
     reads_before = client.get_device_config.call_count
-    await options(vendor=True, motion_push=True, vendor_controls=False)
+    phone_messages = []
+    async def phone_notify(call):
+        phone_messages.append(call.data)
+    hass.services.async_register("notify", "mobile_app_example", phone_notify)
+    await options(vendor=True, motion_push=True, vendor_controls=False, motion_phone="mobile_app_example")
+    entry.runtime_data.cloud.motion("pir")
+    await hass.async_block_till_done()
+    assert len(phone_messages) == 1 and "image" not in phone_messages[0]["data"]
     assert client.get_device_config.call_count == reads_before + 1
     assert {"106", "150", "151"} <= set(client.get_device_config.call_args.args[1])
     assert lookup(":vendor_106").state == "off"
@@ -691,7 +699,10 @@ async def test_optional_vendor(hass, monkeypatch, hass_client):
     assert hass.states.get(volume.entity_id) is None or hass.states.is_state(volume.entity_id, "unavailable")
     assert not set(cloud.BASIC_FLAGS).intersection(client.get_device_config.call_args.args[1])
     assert not set(cloud.ALARM_CODES).intersection(client.get_device_config.call_args.args[1])
-    await options(vendor=True, motion_push=True, vendor_controls=True)
+    await options(vendor=True, motion_push=True, vendor_controls=True, motion_phone="off")
+    entry.runtime_data.cloud.motion("pir")
+    await hass.async_block_till_done()
+    assert len(phone_messages) == 1
     assert float(hass.states.get(volume.entity_id).state) == 70
     original_session = entry.data["vendor_session"]
     device = client._get_owned_devices.return_value[0]
@@ -924,7 +935,7 @@ async def test_motion_history_burst(hass):
     await fresh.close()
 
 
-@pytest.mark.parametrize("mode", ["default", "status", "missing"])
+@pytest.mark.parametrize("mode", ["default", "status", "missing", "phone", "picture"])
 async def test_setup_status_session(hass, monkeypatch, mode):
     from cloudedge.client import CloudEdgeClient
 
@@ -956,10 +967,21 @@ async def test_setup_status_session(hass, monkeypatch, mode):
     flow = await manager.flow.async_init("iegeek", context={"source": config_entries.SOURCE_USER})
     async def submit(data):
         return await manager.flow.async_configure(flow["flow_id"], data)
+    notifications = []
+    async def notify(call):
+        notifications.append(call.data)
+    hass.services.async_register("notify", "mobile_app_fixture", notify)
     await submit({"next_step_id": "owner"})
     form = dict(email="@".join(("fixture", "example.invalid")), password="temporary-password",
                 bind_ip="192.0.2.10", camera_ip="192.0.2.11")
-    if mode != "default":
+    if mode in ("phone", "picture", "missing"):
+        from cloudedge.mqtt import CloudEdgeMqttListener
+        monkeypatch.setattr(CloudEdgeMqttListener, "start", lambda self: True)
+        monkeypatch.setattr(CloudEdgeClient, "get_mqtt_config", lambda self: {
+            "mqtt_host": "fixture.invalid", "mqtt_port": 443, "mqtt_access_id": "id",
+            "mqtt_signature": "example", "user_id": 34})
+        form["motion_phone"] = "mobile_app_fixture" + (":picture" if mode == "picture" else "")
+    elif mode == "status":
         form["keep_status"] = True
     picker = await submit(form)
     assert picker["step_id"] == "camera"
@@ -974,7 +996,46 @@ async def test_setup_status_session(hass, monkeypatch, mode):
     assert all(secret not in repr((entry.data, entry.options))
                for secret in ("other-token", "other-key", form["password"], "keep_status"))
     assert calls[:2] == ["login", "list"]
-    if mode == "status":
+    if mode in ("phone", "picture"):
+        from unittest.mock import AsyncMock
+        from homeassistant.helpers import entity_registry
+        from homeassistant.util.dt import as_local
+        from custom_components.iegeek import cloud
+        from custom_components.iegeek.backend.sd import SdClip
+        assert entry.options["motion_push"] and not entry.runtime_data.cloud.controls
+        state = entry.runtime_data.cloud
+        image = entity_registry.async_get(hass).async_get_entity_id(
+            "image", "iegeek", f"{entry.unique_id}:sd_image")
+        card = entry.runtime_data.sd_card
+        async def day(date):
+            if state.motion_sequence != 1:
+                return []
+            return [SdClip(as_local(state.motion_history[-1][0]).replace(tzinfo=None, microsecond=0), 10)]
+        fresh, prepare = AsyncMock(side_effect=day), AsyncMock(return_value="file")
+        monkeypatch.setattr(card, "report_day", fresh)
+        monkeypatch.setattr(card, "prepare", prepare)
+        monkeypatch.setattr(card, "saved", lambda key: "fixture.mp4")
+        monkeypatch.setattr("custom_components.iegeek.image._recording_picture", lambda *args: (b"jpeg", [1]))
+        monkeypatch.setattr(cloud, "_PICTURE_DELAY", 0)
+        for _ in range(2):
+            state.motion("pir")
+            await asyncio.gather(*state.phone_tasks)
+        assert notifications[0]["message"].startswith("PIR")
+        assert "image" not in notifications[0]["data"]
+        assert notifications[0]["data"]["tag"] != notifications[-1]["data"]["tag"]
+        if mode == "picture":
+            assert len(notifications) == 3
+            assert notifications[1]["data"]["image"] == f"/api/image_proxy/{image}"
+            assert notifications[1]["data"]["tag"] == notifications[0]["data"]["tag"]
+            assert fresh.await_count == 2 and prepare.await_count == 1
+        else:
+            assert len(notifications) == 2
+            fresh.assert_not_awaited()
+        monkeypatch.setattr(cloud, "_PICTURE_DELAY", 60)
+        state.motion("motion")
+        await hass.async_block_till_done()
+        assert len(state.phone_tasks) == (mode == "picture")
+    elif mode == "status":
         assert calls[2:] == [("status", "123456789")]
         assert entry.runtime_data.cloud.status == "ready"
         assert not entry.runtime_data.cloud.push and not entry.runtime_data.cloud.controls
@@ -986,7 +1047,10 @@ async def test_setup_status_session(hass, monkeypatch, mode):
         assert entry.data["vendor_session"]["token"]["token"] == "chosen-token"
     else:
         assert len(calls) == 2 and "vendor_session" not in entry.data
+        assert not entry.options.get("motion_phone")
     assert await manager.async_unload(entry.entry_id)
+    if mode == "picture":
+        assert not state.phone_tasks
 
 
 @pytest.mark.parametrize("case", ["ok", "denied", "missing", "cancel"])

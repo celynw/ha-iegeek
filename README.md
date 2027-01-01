@@ -28,7 +28,8 @@ Leave stream preload off to conserve battery.
    it manually. Enter your ieGeek Cam email and password. Leave the
    Home Assistant address blank for automatic selection. To read battery,
    Wi-Fi and SD status, optionally choose **Keep the session for vendor
-   camera status**. Signing in can sign the phone app out.
+   camera status**. For motion alerts, choose a phone under **Phone motion
+   alerts**. This also keeps the session. Signing in can sign the phone app out.
 4. Select the camera by name and serial suffix. Other models may appear.
    Open **ieGeek live** to test playback. Setup does not verify reachability.
 
@@ -268,8 +269,8 @@ with vendor services according to its own configuration.
 
 ## Optional vendor connection
 
-If you kept the session during setup, status is already enabled. Motion
-and setting requests remain off until you enable them in **Configure**.
+If you kept the session during setup, status is already enabled. Choosing a phone during setup enables motion
+events too. Setting requests stay off until you enable them in **Configure**.
 If the service did not return a usable camera token, setup offers to
 continue with video and SD playback only.
 
@@ -316,7 +317,7 @@ An expired session still needs sign-in. No camera settings are sent.
   clears a stale prompt. You can also disable vendor status in Configure.
   For `refresh_failed`, check connectivity and try **Refresh vendor status**.
 - **Receive vendor motion events** keeps an encrypted MQTT connection open
-  for PIR and motion reports. Enable Home Assistant notifications or use
+  for PIR and motion reports. Choose phone or panel alerts, or use
   the motion event entity in an automation. Use only one push listener
   per account. Reports can be missed while disconnected.
   The **ieGeek motion history (vendor)** calendar shows the last 500
@@ -381,10 +382,32 @@ An expired session still needs sign-in. No camera settings are sent.
   The integration avoids querying the mode because reads can affect output.
 
 The optional account session is independent of video playback. A GB
-account received motion reports in Home Assistant. Delivery to a phone
-and the effect of vendor setting requests still need verification.
+account received motion reports in Home Assistant. A manual Android test
+delivered text and an SD image. Automatic phone delivery has been tested
+in Home Assistant fixtures. The effect of vendor setting requests still
+needs verification.
 
 ### Phone notifications
+
+Choose **Phone motion alerts** during account setup. Pick a registered
+Home Assistant Companion App device and either **Text** or **Text and SD
+picture**. This saves the vendor session and enables motion events for
+that camera. Leave **Off** to skip phone alerts. If no devices appear,
+connect the Companion App to this Home Assistant instance first.
+
+For an existing camera, open **Configure**, enable the vendor connection
+and **Receive vendor motion events**, and select the phone there.
+No blueprint or automation is required. Each report sends text right
+away. Picture mode waits 20 seconds and tries to update that notification
+with the SD image. This can wake the camera and download a full clip.
+If no single recording covers the report time, the text stays. The
+phone retrieves the current shared image from Home Assistant, so a later
+selection can change what it sees. Mobile push may use external services.
+
+#### Optional automation for custom delivery
+
+For schedules, a cooldown or custom actions, leave **Phone motion alerts**
+off to avoid duplicate notifications and use the blueprint instead.
 
 1. Enable **Receive vendor motion events**. Leave the built-in panel
    notification off if you only want phone alerts.

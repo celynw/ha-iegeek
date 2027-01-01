@@ -19,6 +19,7 @@
           "email": "ieGeek Cam email",
           "password": "ieGeek Cam password",
           "motion_push": "Receive vendor motion events",
+          "motion_phone": "Phone motion alerts",
           "motion_alerts": "Show motion notifications in Home Assistant",
           "refresh_features": "Refresh camera capabilities once",
           "vendor_controls": "Allow camera setting requests through ieGeek"
@@ -27,6 +28,7 @@
           "playback": "Automatic starts both players and prefers WebRTC. HLS adds buffering and may keep the camera awake longer. WebRTC only avoids starting FFmpeg for live view.",
           "vendor": "Enter both login fields to connect or renew. Leave both blank to keep your current session. Turning this off also disables motion events, notifications and setting requests. Sign-in may log out the app. Status refreshes at setup, on request and after motion or live video when the last attempt is at least an hour old.",
           "motion_push": "Keeps a vendor connection open for this camera. Use one camera per owner account for push.",
+          "motion_phone": "Requires vendor motion events. Choose a registered Companion App phone. SD pictures can wake the camera and download a clip after 20 seconds. Turn off any duplicate alert automation.",
           "motion_alerts": "Requires vendor motion events.",
           "refresh_features": "Leave the login fields blank to use the saved session. Reads the owner camera list through ieGeek. A change reloads the camera and interrupts playback.",
           "vendor_controls": "Requires vendor status. Requests can arm a loud alarm or flashing light, activate night lighting or affect SD recording."
@@ -35,6 +37,7 @@
     },
     "error": {
       "features_failed": "Could not refresh camera capabilities. Check the connection and saved session, then retry. Your previous settings are unchanged.",
+      "phone_requires_vendor": "Enable the vendor connection and motion events or turn off phone alerts.",
       "motion_required": "Enable Receive vendor motion events or turn off motion notifications.",
       "login_required": "Enter your email and password to connect.",
       "login_failed": "Could not verify this camera. Check your owner login and pairing.",
@@ -118,17 +121,19 @@
         "data": {
           "keep_status": "Keep the session for vendor camera status",
           "bind_ip": "Home Assistant IPv4 address",
-          "camera_ip": "Camera LAN IPv4 address"
+          "camera_ip": "Camera LAN IPv4 address",
+          "motion_phone": "Phone motion alerts"
         },
         "data_description": {
           "camera_ip": "Check the suggested address against your router, or enter the camera’s IPv4 address.",
-          "keep_status": "Optional. Saves your email, session and selected camera token in Home Assistant and backups. Reads status now and after activity. Motion alerts and setting requests stay off.",
-          "bind_ip": "Leave blank for automatic selection."
+          "keep_status": "Optional. Saves your email, session and selected camera token in Home Assistant and backups. Reads status now and after activity. Setting requests stay off.",
+          "bind_ip": "Leave blank for automatic selection.",
+          "motion_phone": "Choosing a Companion App phone also saves the account session and enables vendor motion events. SD pictures can wake the camera and download a clip after 20 seconds. Leave Off for no phone alerts."
         }
       },
       "video_only": {
         "title": "Continue without vendor status?",
-        "description": "The service did not supply a usable status token for this camera. Continue to set up live video and SD playback without saving the account session. You can enable status later in Configure."
+        "description": "The service did not supply a usable status token for this camera. Continue to set up live video and SD playback without saving the account session. You can enable status later in Configure. Phone alerts will be off."
       },
       "user": {
         "title": "Add a paired camera",
@@ -146,13 +151,15 @@
           "email": "ieGeek Cam email",
           "password": "ieGeek Cam password",
           "bind_ip": "Home Assistant IPv4 address",
-          "camera_ip": "Camera LAN IPv4 address"
+          "camera_ip": "Camera LAN IPv4 address",
+          "motion_phone": "Phone motion alerts"
         },
         "data_description": {
           "camera_ip": "Check the suggested address against your router, or enter the camera’s IPv4 address.",
-          "keep_status": "Optional. Saves your email, session and selected camera token in Home Assistant and backups. Reads status now and after activity. Motion alerts and setting requests stay off.",
+          "keep_status": "Optional. Saves your email, session and selected camera token in Home Assistant and backups. Reads status now and after activity. Setting requests stay off.",
           "password": "Your password is discarded. Home Assistant saves the camera key in its configuration and backups.",
-          "bind_ip": "Leave blank for automatic selection."
+          "bind_ip": "Leave blank for automatic selection.",
+          "motion_phone": "Choosing a Companion App phone also saves the account session and enables vendor motion events. SD pictures can wake the camera and download a clip after 20 seconds. Leave Off for no phone alerts."
         }
       },
       "camera": {
@@ -178,6 +185,7 @@
       "no_cameras": "No cameras with usable pairing details were found. Check that the camera is paired with this owner account."
     },
     "abort": {
+      "push_in_use": "Another camera uses motion events on this account. Set up again with phone alerts off or disable events on the other camera first.",
       "reauth_successful": "The vendor account was reconnected.",
       "session_changed": "The saved vendor session changed. Check the current connection in Configure.",
       "network_changed": "The network settings changed while this form was open. Reopen Reconfigure to see the new addresses.",
