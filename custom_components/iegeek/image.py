@@ -95,6 +95,7 @@ class RecordingImage(ImageEntity):
     async def async_load_motion_image(self, sequence, cache_only):
         """Never substitute a neighbouring clip for a missing recording."""
         from homeassistant.util.dt import as_local
+        from .card import report_matches
 
         missing = {"loaded": False, "sequence": sequence}
         if not self._cloud or not self._cloud.push:
@@ -106,13 +107,15 @@ class RecordingImage(ImageEntity):
         target = as_local(stamp).replace(tzinfo=None)
         day = target.date()
 
-        def matches(clips):
-            return [clip for clip in clips if 0 <= (target - clip.start).total_seconds() < clip.seconds]
-
-        found = matches(self._card.cached_day(day) or [])
+        found = report_matches(self._card.cached_day(day) or [], target)
         if not found and not cache_only:
             try:
-                found = matches(await self._card.report_day(day))
+                selected = None
+                if self._selection:
+                    previous, offset, sheet = self._selection
+                    if not sheet and offset == (1 if previous.seconds > 1 else 0):
+                        selected = previous
+                found = report_matches(await self._card.report_day(target, selected), target)
             except (BackendProtocolError, BackendUnavailable) as exc:
                 raise HomeAssistantError(str(exc)) from exc
         if len(found) != 1:

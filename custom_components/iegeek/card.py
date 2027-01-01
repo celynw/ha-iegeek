@@ -20,6 +20,15 @@ from .backend import card_wire as wire
 from .backend.sd import SdCard, MAX_CACHED_CLIPS, _day_intervals, _day_clips
 
 
+# Only combine the camera's short event recordings with a day query.
+MAX_JOINED_SECONDS = 20
+
+
+def report_matches(clips, target):
+    """Match the same half-open interval before fetching and displaying a clip."""
+    return [clip for clip in clips if 0 <= (target - clip.start).total_seconds() < clip.seconds]
+
+
 class MissingPlaybackReply(BackendProtocolError):
     """The session ended without a matching playback reply."""
 
@@ -41,7 +50,10 @@ def read_reply(frame, seq):
 
 
 class Operation:
-    def __init__(self, *, day=None, month=None, clip=None):
+    def __init__(self, *, day=None, month=None, clip=None, report_time=None, cached=()):
+        self.report_time = report_time
+        self.cached = cached
+        self.listing = None
         self.day = day
         self.month = month
         self.clip = clip
@@ -137,7 +149,11 @@ class Operation:
             def inspect_response(self, payload):
                 iva = kcp.parse_iva_frame(payload)
                 frame = iva[3] if iva and iva[0] == kcp.IVA_TYPE_DATA else payload
-                op.observe(frame, self.request_date)
+                op.observe(frame, self.request_date, self.start_playback)
+
+            def start_playback(self):
+                # Reuse the normal playback packet builder on the transport thread.
+                self.send_iva_data(build_vvp_packet(VVP_CMD_START_LIVE, 0, key))
 
             def process_input(self, raw):
                 item = super().process_input(raw)
@@ -184,7 +200,7 @@ class Operation:
         except OSError:
             self.finish()
 
-    def observe(self, frame, request_date=None):
+    def observe(self, frame, request_date=None, start_playback=None):
         if len(frame) < wire.HEADER_SIZE or not frame.startswith(b"VVP\x99"):
             return
         seq, cmd = struct.unpack_from(">II", frame, 8)
@@ -223,6 +239,14 @@ class Operation:
                     days = marked_days(self.month, result)
                 self.retry_at = None
                 self.sequences.clear()
+                if self.report_time is not None and start_playback:
+                    self.listing = _day_clips(_day_intervals(self.day, result))
+                    matches = report_matches(self.listing, self.report_time)
+                    if (len(matches) == 1 and matches[0].seconds <= MAX_JOINED_SECONDS
+                            and matches[0] not in self.cached):
+                        self.clip = matches[0]
+                        start_playback()
+                        return
                 self.result = result
                 if self.month and request_date:
                     self.remaining = [day for day in days if day not in self.fresh_days]
@@ -448,10 +472,30 @@ class DirectCard(SdCard):
         """Return a fresh listing or None without starting or joining a read."""
         return None if self._closed else self._cached(("day", day))
 
-    async def report_day(self, day):
-        """Bypass a listing made before a new recording was saved."""
+    async def report_day(self, target, selected=None):
+        """Refresh a stale day and fetch one matching short clip before disconnecting."""
+        day = target.date()
         self._calendar.pop(("day", day), None)
-        return await self.day(day)
+
+        async def load(day):
+            async with self._session():
+                # The transport thread must never access the mutable file cache.
+                cached = frozenset(self._clips) | {selected}
+                op = Operation(day=day, report_time=target, cached=cached)
+                try:
+                    await self.execute(op)
+                    if op.clip:
+                        await self._store_clip(op.clip, op)
+                except (BackendUnavailable, BackendProtocolError):
+                    if op.listing is None or not op.clip:
+                        raise
+                    # Keep the listing. The ordinary prepare path retries playback
+                    # in a fresh session, without retaining partial frames.
+                if op.listing is None:
+                    raise BackendProtocolError("Missing SD day listing")
+                return op.listing
+
+        return await self._read(("day", day), load)
 
     async def day(self, day):
         return await self._read(("day", day), super().day)
@@ -471,7 +515,11 @@ class DirectCard(SdCard):
     async def execute(self, operation):
         if self.relay.channel.locked() or self.relay.feeds or self.relay.closed:
             raise BackendUnavailable("Close live view before accessing the camera SD card")
-        limit = 35 + (operation.clip.seconds if operation.clip else 0)
+        limit = 35
+        if operation.clip:
+            limit += operation.clip.seconds
+        elif operation.report_time is not None:
+            limit += MAX_JOINED_SECONDS
         try:
             async with self.relay.channel, asyncio.timeout(limit):
                 await self.relay.session(None, operation)
@@ -506,6 +554,9 @@ class DirectCard(SdCard):
         return await self._read(("clip", clip), self._prepare)
 
     async def _prepare(self, clip):
+        # A queued report lookup may have populated the cache while waiting.
+        if cached := self.cached_file(clip):
+            return cached.stem
         async with self._session():
             op = Operation(clip=clip)
             try:
@@ -516,25 +567,28 @@ class DirectCard(SdCard):
                 await asyncio.sleep(0.5)
                 op = Operation(clip=clip)
                 await self.execute(op)
-            if len(op.frames) < 2 or op.frames[-1][0] < clip.seconds * 1000 - 750:
-                raise BackendUnavailable("Incomplete SD recording")
-            if self._directory is None:
-                self._directory = await asyncio.to_thread(TemporaryDirectory, prefix="iegeek-sd-")
-            path = Path(self._directory.name) / f"{uuid4().hex}.mp4"
+            return await self._store_clip(clip, op)
+
+    async def _store_clip(self, clip, op):
+        if len(op.frames) < 2 or op.frames[-1][0] < clip.seconds * 1000 - 750:
+            raise BackendUnavailable("Incomplete SD recording")
+        if self._directory is None:
+            self._directory = await asyncio.to_thread(TemporaryDirectory, prefix="iegeek-sd-")
+        path = Path(self._directory.name) / f"{uuid4().hex}.mp4"
+        try:
+            worker = asyncio.create_task(asyncio.to_thread(remux, op.frames, path))
             try:
-                worker = asyncio.create_task(asyncio.to_thread(remux, op.frames, path))
-                try:
-                    await asyncio.shield(worker)
-                except asyncio.CancelledError:
-                    # The thread still owns the output until the MP4 is closed.
-                    await asyncio.gather(worker, return_exceptions=True)
-                    await asyncio.to_thread(path.unlink, missing_ok=True)
-                    raise
-            except Exception:
+                await asyncio.shield(worker)
+            except asyncio.CancelledError:
+                # The thread still owns the output until the MP4 is closed.
+                await asyncio.gather(worker, return_exceptions=True)
                 await asyncio.to_thread(path.unlink, missing_ok=True)
-                raise BackendProtocolError("Cannot prepare SD recording") from None
-            self._clips[clip] = path
-            if len(self._clips) > MAX_CACHED_CLIPS:
-                _, old = self._clips.popitem(last=False)
-                await asyncio.to_thread(old.unlink, missing_ok=True)
-            return path.stem
+                raise
+        except Exception:
+            await asyncio.to_thread(path.unlink, missing_ok=True)
+            raise BackendProtocolError("Cannot prepare SD recording") from None
+        self._clips[clip] = path
+        if len(self._clips) > MAX_CACHED_CLIPS:
+            _, old = self._clips.popitem(last=False)
+            await asyncio.to_thread(old.unlink, missing_ok=True)
+        return path.stem

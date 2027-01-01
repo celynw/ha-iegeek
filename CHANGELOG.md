@@ -4,6 +4,12 @@ We follow [Semantic Versioning](https://semver.org/). During initial development
 minor versions introduce features or breaking changes. Patch versions contain
 backward-compatible fixes. Breaking changes will include upgrade instructions.
 
+## 0.34.1
+
+- Reuse the SD lookup connection for a matching motion picture from a
+  recording up to 20 seconds long. If playback fails, retry on a separate
+  connection. The initial text alert and 20-second wait are unchanged.
+
 ## 0.34.0
 
 - Choose a Companion App phone during account setup or in Configure.

@@ -886,3 +886,88 @@ async def test_sd_uses_home_assistant_date_for_cache_expiry(monkeypatch):
     monkeypatch.setattr(card, "monotonic", lambda: 61)
     assert sd._cached(today) is None and sd._cached(previous) == ()
     await sd.close()
+
+
+@pytest.mark.parametrize("case", [
+    "joined", "missing", "ambiguous", "selected", "long", "incomplete", "declined", "cancel",
+])
+async def test_report_playback_transition(case, monkeypatch):
+    from datetime import datetime
+    from pathlib import Path
+    import struct
+    from custom_components.iegeek import card
+    from custom_components.iegeek.backend import card_wire as wire
+    from custom_components.iegeek.backend.sd import SdClip
+    from custom_components.iegeek.runtime._cloudplus import kcp_tunnel
+    from custom_components.iegeek.runtime._cloudplus.p2p_streamer.protocol import (
+        VVP_CMD_START_LIVE, build_vvp_packet,
+    )
+
+    at = datetime(2025, 4, 2, 8, 0, 3)
+    clip = SdClip(at.replace(second=0), 10)
+    device = dict(hostKey="x"*32, snNum="1"*16)
+    sends, sessions = [], []
+    switched = asyncio.Event()
+    release = asyncio.Event()
+    monkeypatch.setattr(kcp_tunnel.KcpTunnel, "send_iva_data", lambda self, packet: sends.append(packet))
+    monkeypatch.setattr(card, "remux", lambda frames, path: Path(path).write_bytes(frames[0][1]))
+
+    async def session(epoch, op):
+        sessions.append(op.clip)
+        if op.clip:
+            op.frames = [(0, b"fresh"), (9999, b"last")]
+            return
+        tunnel = object.__new__(op.tunnel(device))
+        tunnel.send_iva_data(build_vvp_packet(VVP_CMD_START_LIVE, 0, device["hostKey"]))
+        intervals = {"ambiguous": ["080000-080010", "080001-080011"],
+                     "long": ["080000-080100"], "missing": []}.get(case, ["080000-080010"])
+        body = json.dumps(dict(http_code=200, http_result=intervals)).encode()
+        packet = wire.HEADER.pack(wire.VVP_MAGIC, 1, 100, wire.HTTP_RESPONSE_COMMAND,
+                                  bytes(32), len(body)) + body
+        tunnel.inspect_response(packet)
+        tunnel.inspect_response(packet)
+        if op.clip:
+            assert op.clip == clip and op.result is None
+            assert struct.unpack_from(">II", sends[-1], 8) == (0, 0x131a)
+            switched.set()
+            if case in ("joined", "cancel"):
+                await release.wait()
+            if case == "declined":
+                raise card.BackendProtocolError("declined")
+            op.frames = [(0, b"joined")]
+            if case != "incomplete":
+                op.frames.append((9999, b"last"))
+
+    relay = Mock(channel=asyncio.Lock(), feeds=[], closed=False, session=session)
+    sd = card.DirectCard(relay)
+    try:
+        if case in ("joined", "cancel"):
+            task = asyncio.create_task(sd.report_day(at))
+            async with asyncio.timeout(3):
+                await switched.wait()
+            if case == "cancel":
+                task.cancel()
+                with pytest.raises(asyncio.CancelledError):
+                    await task
+                await sd.close()
+                assert not relay.channel.locked() and sd.cached_file(clip) is None
+                return
+            duplicate = asyncio.create_task(sd.report_day(at))
+            queued = asyncio.create_task(sd.prepare(clip))
+            await asyncio.sleep(0)
+            release.set()
+            listing, other, key = await asyncio.gather(task, duplicate, queued)
+            assert listing == other == [clip]
+            assert sd.saved(key).read_bytes() == b"joined"
+            assert await sd.day(at.date()) == listing
+            assert await sd.prepare(clip) == key
+        else:
+            listing = await sd.report_day(at, clip if case == "selected" else None)
+        assert sessions == [None]
+        if case in ("incomplete", "declined"):
+            assert listing == [clip] and sd.cached_file(clip) is None
+            assert sd.saved(await sd.prepare(clip)).read_bytes() == b"fresh"
+            assert sessions == [None, clip]
+        assert len(sends) == (2 if case in ("joined", "incomplete", "declined") else 1)
+    finally:
+        await sd.close()

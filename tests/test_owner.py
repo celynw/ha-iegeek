@@ -425,7 +425,7 @@ async def test_optional_vendor(hass, monkeypatch, hass_client):
         assert not (await motion_picture(seq))["loaded"]
         fresh.assert_not_awaited()
         assert (await motion_picture(seq, cache_only=False))["frame_offset"] == 1.04
-        fresh.assert_awaited_once_with(target.date())
+        fresh.assert_awaited_once_with(target.replace(tzinfo=None), None)
         cached.return_value = [clip]
         assert (await motion_picture(seq))["loaded"]
         cached.return_value = [clip, SdClip(clip.start, 20)]
@@ -1007,7 +1007,7 @@ async def test_setup_status_session(hass, monkeypatch, mode):
         image = entity_registry.async_get(hass).async_get_entity_id(
             "image", "iegeek", f"{entry.unique_id}:sd_image")
         card = entry.runtime_data.sd_card
-        async def day(date):
+        async def day(target, selected):
             if state.motion_sequence != 1:
                 return []
             return [SdClip(as_local(state.motion_history[-1][0]).replace(tzinfo=None, microsecond=0), 10)]
