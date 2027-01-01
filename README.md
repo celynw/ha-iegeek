@@ -395,8 +395,25 @@ and the effect of vendor setting requests still need verification.
    conditions. Choose your phone notification action and use
    `{{ alert_message }}` for its message and `{{ alert_title }}` for its title.
 
-The automation sends text on receipt of PIR and motion reports. It does
-not fetch video or wait for SD recording. By default every eligible report can
+By default the automation sends text immediately without fetching video.
+For an optional follow-up, choose the same camera’s **SD recording image**
+and set **Picture follow-up actions**. Selecting the image enables a
+lookup after the initial actions finish (20 seconds by default), even if the follow-up
+actions are empty. This can wake the camera and download a full clip via
+vendor signaling and LAN playback. Use `{{ alert_image }}` for the image
+entity ID in an action that accepts one. This shared picture can change
+on the next selection. A phone may fetch it later.
+
+**Load motion image** takes the motion event’s `sequence` and returns
+`loaded` per image entity. It defaults to cache only. The blueprint permits
+a fresh lookup if the cached date has no match. Only a single clip covering
+the local receipt time on that date qualifies. The picture uses the frame
+at or just after one second, or the start for a one-second clip. Missing,
+delayed, overlapping or cross-midnight recordings can leave a report
+unmatched. Failed lookups leave the earlier picture in place and skip
+the follow-up. Re-import the blueprint to use the new options.
+
+By default every eligible report can
 send an alert. Set **Minimum time between alerts** in seconds to limit
 repeats. The timer starts when this automation begins its actions, even
 if delivery fails. Skipped reports do not extend it. PIR and motion share

@@ -448,6 +448,11 @@ class DirectCard(SdCard):
         """Return a fresh listing or None without starting or joining a read."""
         return None if self._closed else self._cached(("day", day))
 
+    async def report_day(self, day):
+        """Bypass a listing made before a new recording was saved."""
+        self._calendar.pop(("day", day), None)
+        return await self.day(day)
+
     async def day(self, day):
         return await self._read(("day", day), super().day)
 

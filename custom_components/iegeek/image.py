@@ -73,6 +73,7 @@ class RecordingImage(ImageEntity):
         self._attr_device_info = entry.runtime_data.device_info
         self._attr_unique_id = f"{entry.unique_id}:sd_image"
         self._prefix = generate_media_source_id(DOMAIN, f"{entry.entry_id}/sd/")
+        self._cloud = entry.runtime_data.cloud
         self._card = entry.runtime_data.sd_card
         self._lock = asyncio.Lock()
         self._jpeg = None
@@ -90,6 +91,40 @@ class RecordingImage(ImageEntity):
         return {"recording_start": self._clip.start.isoformat(),
                 "recording_seconds": self._clip.seconds,
                 "frame_offsets": self._times}
+
+    async def async_load_motion_image(self, sequence, cache_only):
+        """Never substitute a neighbouring clip for a missing recording."""
+        from homeassistant.util.dt import as_local
+
+        missing = {"loaded": False, "sequence": sequence}
+        if not self._cloud or not self._cloud.push:
+            return missing
+        stamp = next((stamp for stamp, _, seq in reversed(self._cloud.motion_history)
+                      if seq == sequence), None)
+        if stamp is None:
+            return missing
+        target = as_local(stamp).replace(tzinfo=None)
+        day = target.date()
+
+        def matches(clips):
+            return [clip for clip in clips if 0 <= (target - clip.start).total_seconds() < clip.seconds]
+
+        found = matches(self._card.cached_day(day) or [])
+        if not found and not cache_only:
+            try:
+                found = matches(await self._card.report_day(day))
+            except (BackendProtocolError, BackendUnavailable) as exc:
+                raise HomeAssistantError(str(exc)) from exc
+        if len(found) != 1:
+            return missing
+        clip = found[0]
+        offset = 1 if clip.seconds > 1 else 0
+        if (cache_only and self._selection != (clip, offset, False)
+                and self._card.cached_file(clip) is None):
+            return missing
+        await self.async_load_sd_image(self._prefix + clip.identifier, cache_only, offset, False)
+        return {"loaded": True, "sequence": sequence, "recording_start": clip.start.isoformat(),
+                "frame_offset": self._times[0]}
 
     async def async_load_sd_image(self, media_content_id, cache_only, offset_seconds, contact_sheet):
         try:

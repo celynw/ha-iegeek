@@ -393,6 +393,8 @@ async def test_optional_vendor(hass, monkeypatch, hass_client):
 
     assert len(state.motion_history) == 1
     received = state.motion_history[0][0]
+    assert lookup(":vendor_motion").attributes["sequence"] == state.motion_history[0][2]
+    assert lookup(":vendor_motion").attributes["received_at"] == received.isoformat()
     minute = timedelta(minutes=1)
     assert not await reports(received - minute, received)
     assert [item["summary"] for item in await reports(received, received + minute)] == ["PIR report"]
@@ -403,6 +405,34 @@ async def test_optional_vendor(hass, monkeypatch, hass_client):
     media = IeGeekMediaSource(hass)
     card = entry.runtime_data.sd_card
     target = as_local(received)
+    from custom_components.iegeek.backend.sd import SdClip
+    image_id = lookup(":sd_image").entity_id
+    seq = state.motion_history[0][2]
+    async def motion_picture(number, **options):
+        result = await hass.services.async_call("iegeek", "load_motion_image",
+            {"entity_id": image_id, "sequence": number, **options}, blocking=True, return_response=True)
+        return result[image_id]
+
+    clip = SdClip(target.replace(tzinfo=None, microsecond=0), 10)
+    with patch.object(card, "report_day", AsyncMock(return_value=[clip])) as fresh, \
+            patch.object(card, "cached_day", return_value=[]) as cached, \
+            patch.object(card, "cached_file", return_value=None), \
+            patch.object(card, "prepare", AsyncMock(return_value="file")) as prepare, \
+            patch.object(card, "saved", return_value="fixture.mp4"), \
+            patch("custom_components.iegeek.image._recording_picture", return_value=(b"jpeg", [1.04])):
+        assert not (await motion_picture(seq + 1, cache_only=False))["loaded"]
+        assert not (await motion_picture(seq))["loaded"]
+        fresh.assert_not_awaited()
+        assert (await motion_picture(seq, cache_only=False))["frame_offset"] == 1.04
+        fresh.assert_awaited_once_with(target.date())
+        cached.return_value = [clip]
+        assert (await motion_picture(seq))["loaded"]
+        cached.return_value = [clip, SdClip(clip.start, 20)]
+        assert not (await motion_picture(seq, cache_only=False))["loaded"]
+        fresh.return_value = [SdClip(clip.start - timedelta(seconds=10), 10)]
+        cached.return_value = []
+        assert not (await motion_picture(seq, cache_only=False))["loaded"]
+        prepare.assert_awaited_once_with(clip)
     intervals = ["000000-000010", "115900-115910", "235900-235910"]
     with patch.object(card, "execute", AsyncMock(return_value=intervals)) as execute:
         root = await media.async_browse_media(Mock(identifier=None))

@@ -168,3 +168,49 @@ async def test_vendor_alerts(hass, freezer):
     assert len(limited) == 1
     await report(6, "motion")
     assert len(limited) == 2
+
+
+async def test_motion_picture_followup(hass):
+    from homeassistant.core import SupportsResponse
+    from homeassistant.helpers import device_registry, entity_registry
+    from homeassistant.util import dt as dt_util
+    from pytest_homeassistant_custom_component.common import MockConfigEntry
+
+    path = "blueprints/automation/iegeek/vendor_motion.yaml"
+    target = Path(hass.config.path(path))
+    target.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copy(Path(__file__).resolve().parents[1] / path, target)
+    entry = MockConfigEntry(domain="iegeek")
+    entry.add_to_hass(hass)
+    device = device_registry.async_get(hass).async_get_or_create(
+        config_entry_id=entry.entry_id, identifiers={("iegeek", "fixture")})
+    registry = entity_registry.async_get(hass)
+    event, image = [registry.async_get_or_create(
+        domain, "iegeek", domain, device_id=device.id, config_entry=entry,
+    ).entity_id for domain in ("event", "image")]
+    hass.states.async_set(event, "unknown")
+    hass.states.async_set(image, "unknown")
+    calls = []
+
+    async def load(call):
+        seq = call.data["sequence"]
+        calls.append(seq)
+        assert not call.data["cache_only"]
+        return {image: {"loaded": seq == 1, "sequence": seq, "recording_start": "start"}}
+
+    hass.services.async_register("iegeek", "load_motion_image", load, supports_response=SupportsResponse.ONLY)
+    hass.bus.async_listen("initial_alert", lambda _: calls.append("text"))
+    hass.bus.async_listen("picture_alert", lambda e: calls.append(e.data["entity"]))
+    assert await async_setup_component(hass, "automation", {"automation": [{
+        "alias": "Motion with picture", "use_blueprint": {"path": "iegeek/vendor_motion.yaml",
+        "input": {"motion": event, "delivery": [{"event": "initial_alert"}],
+                  "recording_image": image, "recording_delay": 1, "picture_delivery": [
+                      {"event": "picture_alert", "event_data": {"entity": "{{ alert_image }}"}}]}},
+    }]})
+    await hass.async_block_till_done()
+    hass.states.async_set(image, "ready", {"recording_start": "start"})
+    for seq in (1, 2):
+        hass.states.async_set(event, dt_util.utcnow().isoformat(), {"event_type": "pir", "sequence": seq})
+        await hass.async_block_till_done()
+
+    assert calls == ["text", 1, image, "text", 2]

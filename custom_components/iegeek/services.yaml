@@ -38,6 +38,29 @@ check_sd_year:
           max: 9999
           mode: box
 
+load_motion_image:
+  name: Load motion image
+  description: Match a retained motion report to one SD clip and show a picture one second in. Returns loaded=false if no unique match is available.
+  target:
+    entity:
+      integration: iegeek
+      domain: image
+  fields:
+    sequence:
+      name: Motion report sequence
+      description: Use the sequence attribute from this camera’s vendor motion event.
+      required: true
+      selector:
+        number:
+          min: 1
+          mode: box
+          step: 1
+    cache_only:
+      name: Cache only
+      description: Disable to allow a date lookup and clip download. These can wake the camera.
+      default: true
+      selector:
+        boolean: {}
 load_sd_image:
   name: Load SD recording image
   description: Show a frame or a sequence of frames from an SD recording. Disable Cache only to allow a full clip download that can wake the camera.

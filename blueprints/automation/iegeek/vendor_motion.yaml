@@ -2,7 +2,8 @@ blueprint:
   name: ieGeek • Vendor motion alerts
   description: >-
     Enable Receive vendor motion events in ieGeek first. Choose your phone
-    notification action below. This automation never starts video.
+    notification action below. Optional picture actions can wake the camera
+    and download an SD recording. They are disabled by default.
   domain: automation
   input:
     motion:
@@ -31,6 +32,34 @@ blueprint:
           step: 1
           mode: box
           unit_of_measurement: s
+    recording_image:
+      name: SD recording image (optional)
+      description: Select the image from the same camera for a delayed picture follow-up.
+      default: []
+      selector:
+        entity:
+          filter:
+            - integration: iegeek
+              domain: image
+    recording_delay:
+      name: Recording wait
+      description: Seconds to allow for the camera to finish saving a recording.
+      default: 20
+      selector:
+        number:
+          min: 1
+          max: 120
+          step: 1
+          unit_of_measurement: s
+          mode: box
+    picture_delivery:
+      name: Picture follow-up actions (optional)
+      description: >-
+        Runs only after a matching picture loads. Use {{ alert_image }} for
+        the image entity ID. Selecting an image enables camera access.
+      default: []
+      selector:
+        action: {}
     delivery:
       name: Notification actions
       description: >-
@@ -41,6 +70,7 @@ blueprint:
 
 variables:
   cooldown_seconds: !input cooldown_seconds
+  alert_image: !input recording_image
 mode: parallel
 max: 20
 triggers:
@@ -64,3 +94,26 @@ actions:
         {{ 'PIR' if trigger.to_state.attributes.event_type == 'pir' else 'Motion' }}
         report received at {{ as_local(as_datetime(trigger.to_state.state)).strftime('%H:%M:%S') }}.
   - sequence: !input delivery
+  - if:
+      - condition: template
+        value_template: >-
+          {{ alert_image is string and trigger.to_state.attributes.sequence is defined
+             and device_id(alert_image) is not none
+             and device_id(alert_image) == device_id(trigger.entity_id) }}
+    then:
+      - delay:
+          seconds: !input recording_delay
+      - action: iegeek.load_motion_image
+        target:
+          entity_id: "{{ alert_image }}"
+        data:
+          sequence: "{{ trigger.to_state.attributes.sequence }}"
+          cache_only: false
+        response_variable: picture
+        continue_on_error: true
+      - condition: template
+        value_template: >-
+          {{ picture is mapping and picture.get(alert_image, {}).get('loaded', false)
+             and picture[alert_image].sequence == trigger.to_state.attributes.sequence
+             and state_attr(alert_image, 'recording_start') == picture[alert_image].recording_start }}
+      - sequence: !input picture_delivery

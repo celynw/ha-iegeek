@@ -70,5 +70,6 @@ class CloudMotion(EventEntity):
 
     @callback
     def report(self, kind):
-        self._trigger_event(kind)
+        received, _, sequence = self.cloud.motion_history[-1]
+        self._trigger_event(kind, {"sequence": sequence, "received_at": received.isoformat()})
         self.async_write_ha_state()

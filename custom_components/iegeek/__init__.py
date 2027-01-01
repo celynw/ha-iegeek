@@ -51,6 +51,14 @@ async def async_setup(hass, config):
             vol.Optional("cache_only", default=True): cv.boolean,
         },
     )
+    async_register_platform_entity_service(
+        hass, DOMAIN, "load_motion_image", entity_domain="image", func="async_load_motion_image",
+        schema={
+            vol.Required("sequence"): vol.All(vol.Coerce(int), vol.Range(min=1)),
+            vol.Optional("cache_only", default=True): cv.boolean,
+        },
+        supports_response=SupportsResponse.ONLY,
+    )
     for name, schema in (
         ("set_human_area", {vol.Required("points"): vol.All([int], vol.Length(min=16, max=16))}),
         ("clear_human_area", {}),

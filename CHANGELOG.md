@@ -4,6 +4,12 @@ We follow [Semantic Versioning](https://semver.org/). During initial development
 minor versions introduce features or breaking changes. Patch versions contain
 backward-compatible fixes. Breaking changes will include upgrade instructions.
 
+## 0.33.0
+
+- Add Load motion image for a retained vendor report and optional
+  picture follow-up actions to the motion blueprint. Existing alerts
+  remain text-only until an image is selected.
+
 ## 0.32.0
 
 - Choose a later frame or a labelled sequence in Load SD recording image.
