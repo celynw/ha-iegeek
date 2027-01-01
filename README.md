@@ -382,9 +382,10 @@ An expired session still needs sign-in. No camera settings are sent.
   The integration avoids querying the mode because reads can affect output.
 
 The optional account session is independent of video playback. A GB
-account received motion reports in Home Assistant. A manual Android test
-delivered text and an SD image. Automatic phone delivery has been tested
-in Home Assistant fixtures. The effect of vendor setting requests still
+account received motion reports in Home Assistant. In an Android test, a PIR report
+automatically triggered a text alert. The same notification then gained
+an SD picture. Home Assistant prepared the image about 44 seconds after
+receiving the report. The effect of vendor setting requests still
 needs verification.
 
 ### Phone notifications
@@ -398,8 +399,9 @@ connect the Companion App to this Home Assistant instance first.
 For an existing camera, open **Configure**, enable the vendor connection
 and **Receive vendor motion events**, and select the phone there.
 No blueprint or automation is required. Each report sends text right
-away. Picture mode waits 20 seconds and tries to update that notification
-with the SD image. This can wake the camera and download a full clip.
+away. Picture mode waits 20 seconds before looking for a matching SD
+recording. This can wake the camera. Downloading the full clip and
+preparing the picture take extra time.
 If no single recording covers the report time, the text stays. The
 phone retrieves the current shared image from Home Assistant, so a later
 selection can change what it sees. Mobile push may use external services.
