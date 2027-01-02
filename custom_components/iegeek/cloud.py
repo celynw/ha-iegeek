@@ -5,6 +5,7 @@ from collections import deque
 from copy import deepcopy
 from datetime import UTC, datetime
 import logging
+from time import monotonic
 
 from homeassistant.config_entries import SOURCE_REAUTH
 from homeassistant.core import callback
@@ -244,6 +245,7 @@ class Cloud:
         self.events = set()
         self.motion_history = deque(maxlen=500)
         self.phone_tasks = set()
+        self._phone_until = None
         self.motion_sequence = 0
         self._history_store = None
         self._history_changed = False
@@ -358,11 +360,16 @@ class Cloud:
             callback(kind)
         phone = self.entry.options.get("motion_phone", "off")
         if self.push and phone.startswith("mobile_app_"):
-            task = self.entry.async_create_background_task(
-                self.hass, self._phone_alert(phone, *self.motion_history[-1]), "ieGeek phone alert"
-            )
-            self.phone_tasks.add(task)
-            task.add_done_callback(self.phone_tasks.discard)
+            now = monotonic()
+            if self._phone_until is None or now >= self._phone_until:
+                # Reserve before scheduling so reports in the same loop turn coalesce.
+                self._phone_sequence = self.motion_sequence
+                self._phone_until = now + self.entry.options.get("phone_cooldown", 0)
+                task = self.entry.async_create_background_task(
+                    self.hass, self._phone_alert(phone, *self.motion_history[-1]), "ieGeek phone alert"
+                )
+                self.phone_tasks.add(task)
+                task.add_done_callback(self.phone_tasks.discard)
         if self.entry.options.get("motion_alerts"):
             from homeassistant.components import persistent_notification
             persistent_notification.async_create(
@@ -387,6 +394,8 @@ class Cloud:
         try:
             await send()
         except Exception:
+            if sequence == self._phone_sequence:
+                self._phone_until = None
             _LOGGER.warning("Could not send the ieGeek phone alert")
             return
         if mode != "picture":

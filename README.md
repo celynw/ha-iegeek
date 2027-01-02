@@ -38,7 +38,9 @@ prefix and nine-digit hostname suggest a possible camera. They cannot
 identify the account device. Some cameras advertise only a generic name
 and need manual setup. Accepting the suggested address links the camera
 to that MAC so later DHCP reports can update its address. Changing the
-suggestion or setting up without one keeps the address fixed. Reserve
+suggestion or setting up without one keeps the address fixed. When several
+candidates appear, choose an address from the list or type another one.
+Both choices keep the address fixed. Reserve
 fixed addresses in the router. Existing entries keep their original settings.
 
 ### Experimental QR setup
@@ -363,7 +365,7 @@ An expired session still needs sign-in. No camera settings are sent.
   Off disables the interval. It does not send a request to disable PIR.
   Use Custom alarm work mode for manual settings. The displayed interval
   follows the vendor report. The effect on repeated alarms and recordings
-  is unverified. To limit phone alerts alone, use the blueprint cooldown.
+  is unverified. To limit phone alerts alone, set **Minimum seconds between phone alerts** in Configure.
 - **Request Alarm work mode (vendor)** appears with setting requests
   enabled when the owner login reports the supported three-mode profile.
   The app describes
@@ -398,7 +400,7 @@ connect the Companion App to this Home Assistant instance first.
 
 For an existing camera, open **Configure**, enable the vendor connection
 and **Receive vendor motion events**, and select the phone there.
-No blueprint or automation is required. Each report sends text right
+No blueprint or automation is required. By default each report sends text right
 away. Picture mode waits 20 seconds before looking for a matching SD
 recording. This can wake the camera. Downloading the full clip and
 preparing the picture take extra time. For a fresh lookup and one matching
@@ -407,6 +409,13 @@ connection. If that fails, it can reconnect for playback.
 If no single recording covers the report time, the text stays. The
 phone retrieves the current shared image from Home Assistant, so a later
 selection can change what it sees. Mobile push may use external services.
+
+In **Configure**, set **Minimum seconds between phone alerts** to limit bursts.
+The first report starts the timer for this camera. Later reports during that
+time still reach the calendar, panel and automations, but skip phone delivery
+and SD picture lookup. They do not extend the timer. A failed text service
+call clears the timer. Reloading the integration or restarting Home Assistant
+also clears it. Set zero for every report.
 
 #### Optional automation for custom delivery
 

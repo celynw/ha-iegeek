@@ -679,11 +679,24 @@ async def test_optional_vendor(hass, monkeypatch, hass_client):
     client.get_device_config.return_value["iot"].update({"106": "0", "150": 1, "151": "6"})
     reads_before = client.get_device_config.call_count
     phone_messages = []
+    fail_text = False
     async def phone_notify(call):
+        if fail_text:
+            raise RuntimeError("fixture delivery failed")
         phone_messages.append(call.data)
     hass.services.async_register("notify", "mobile_app_example", phone_notify)
-    await options(vendor=True, motion_push=True, vendor_controls=False, motion_phone="mobile_app_example")
-    entry.runtime_data.cloud.motion("pir")
+    await options(vendor=True, motion_push=True, vendor_controls=False,
+                  motion_phone="mobile_app_example", phone_cooldown=60)
+    state = entry.runtime_data.cloud
+    start_sequence = state.motion_sequence
+    now = 100
+    monkeypatch.setattr(cloud, "monotonic", lambda: now)
+    state.motion("pir")
+    state.motion("motion")
+    now = 159
+    state.motion("pir")
+    assert state.motion_sequence == start_sequence + 3
+    assert len(state.phone_tasks) == 1
     await hass.async_block_till_done()
     assert len(phone_messages) == 1 and "image" not in phone_messages[0]["data"]
     assert client.get_device_config.call_count == reads_before + 1
@@ -699,10 +712,22 @@ async def test_optional_vendor(hass, monkeypatch, hass_client):
     assert hass.states.get(volume.entity_id) is None or hass.states.is_state(volume.entity_id, "unavailable")
     assert not set(cloud.BASIC_FLAGS).intersection(client.get_device_config.call_args.args[1])
     assert not set(cloud.ALARM_CODES).intersection(client.get_device_config.call_args.args[1])
+    now = 160
+    state.motion("motion")
+    await asyncio.gather(*state.phone_tasks)
+    assert len(phone_messages) == 2
+    now = 220
+    fail_text = True
+    state.motion("pir")
+    await asyncio.gather(*state.phone_tasks)
+    fail_text = False
+    state.motion("pir")
+    await asyncio.gather(*state.phone_tasks)
+    assert len(phone_messages) == 3
     await options(vendor=True, motion_push=True, vendor_controls=True, motion_phone="off")
     entry.runtime_data.cloud.motion("pir")
     await hass.async_block_till_done()
-    assert len(phone_messages) == 1
+    assert len(phone_messages) == 3
     assert float(hass.states.get(volume.entity_id).state) == 70
     original_session = entry.data["vendor_session"]
     device = client._get_owned_devices.return_value[0]
@@ -1372,3 +1397,33 @@ async def test_refresh_capabilities_transport(hass, monkeypatch):
     row.pop("capability")
     with pytest.raises(ValueError):
         await hass.async_add_executor_job(refresh_features, settings, saved)
+
+
+@pytest.mark.parametrize("address", ["192.0.2.12", "192.0.2.99"])
+async def test_multiple_dhcp_choices(hass, monkeypatch, address):
+    from homeassistant.components import dhcp
+    from homeassistant.helpers.service_info.dhcp import DhcpServiceInfo
+    from custom_components.iegeek import owner
+
+    hass.config.components.add("dhcp")
+    monkeypatch.setattr(dhcp, "async_discovered_service_info", lambda hass: [
+        DhcpServiceInfo(ip=f"192.0.2.{index}", macaddress=f"dc1ed50000{index}",
+                        hostname="123456789" if index != 13 else "other")
+        for index in (12, 13, 11)
+    ])
+    seen = []
+    monkeypatch.setattr(owner, "owner_choices", lambda form, session: seen.append(form) or {})
+    flow = hass.config_entries.flow
+    start = await flow.async_init("iegeek", context={"source": config_entries.SOURCE_USER})
+    step = await flow.async_configure(start["flow_id"], {"next_step_id": "owner"})
+    form = dict(email="fixture", password="temporary", bind_ip="192.0.2.10", camera_ip=address)
+    for value in ("8.8.8.8", address):
+        field = step["data_schema"].schema["camera_ip"]
+        assert field.config["options"] == ["192.0.2.11", "192.0.2.12"]
+        step = await flow.async_configure(step["flow_id"], dict(form, camera_ip=value))
+        if value != address:
+            assert step["errors"] == {"camera_ip": "invalid_ip"}
+            assert not seen
+    assert step["errors"] == {"base": "no_cameras"}
+    assert len(seen) == 1 and seen[0]["camera_ip"] == address
+    assert "camera_mac" not in seen[0]

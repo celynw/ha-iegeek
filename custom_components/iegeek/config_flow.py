@@ -241,6 +241,8 @@ class PlaybackOptions(OptionsFlowWithReload):
             vol.Required("motion_alerts", default=defaults.get("motion_alerts", False)): bool,
             vol.Required("motion_phone", default=defaults.get("motion_phone", "off")):
                 vol.In(phone_choices(self.hass, current.options.get("motion_phone", "off"))),
+            vol.Required("phone_cooldown", default=defaults.get("phone_cooldown", 0)):
+                vol.All(vol.Coerce(int), vol.Range(min=0, max=86400)),
             vol.Required("vendor_controls", default=defaults.get("vendor_controls", False)): bool,
             **({vol.Optional("refresh_features", default=False): bool} if enabled else {}),
         }))

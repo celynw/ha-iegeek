@@ -20,6 +20,7 @@
           "password": "ieGeek Cam password",
           "motion_push": "Receive vendor motion events",
           "motion_phone": "Phone motion alerts",
+          "phone_cooldown": "Minimum seconds between phone alerts",
           "motion_alerts": "Show motion notifications in Home Assistant",
           "refresh_features": "Refresh camera capabilities once",
           "vendor_controls": "Allow camera setting requests through ieGeek"
@@ -28,6 +29,7 @@
           "playback": "Automatic starts both players and prefers WebRTC. HLS adds buffering and may keep the camera awake longer. WebRTC only avoids starting FFmpeg for live view.",
           "vendor": "Enter both login fields to connect or renew. Leave both blank to keep your current session. Turning this off also disables motion events, notifications and setting requests. Sign-in may log out the app. Status refreshes at setup, on request and after motion or live video when the last attempt is at least an hour old.",
           "motion_push": "Keeps a vendor connection open for this camera. Use one camera per owner account for push.",
+          "phone_cooldown": "Use 0 for every report or up to 86400 for one day. Skipped alerts do not request SD pictures. The calendar and automations still receive every report.",
           "motion_phone": "Requires vendor motion events. Choose a registered Companion App phone. SD pictures can wake the camera and download a clip after 20 seconds. Turn off any duplicate alert automation.",
           "motion_alerts": "Requires vendor motion events.",
           "refresh_features": "Leave the login fields blank to use the saved session. Reads the owner camera list through ieGeek. A change reloads the camera and interrupts playback.",
@@ -125,7 +127,7 @@
           "motion_phone": "Phone motion alerts"
         },
         "data_description": {
-          "camera_ip": "Check the suggested address against your router, or enter the camera’s IPv4 address.",
+          "camera_ip": "Check the address against your router. If several addresses appear, choose one or enter another IPv4 address. Addresses chosen from a list stay fixed.",
           "keep_status": "Optional. Saves your email, session and selected camera token in Home Assistant and backups. Reads status now and after activity. Setting requests stay off.",
           "bind_ip": "Leave blank for automatic selection.",
           "motion_phone": "Choosing a Companion App phone also saves the account session and enables vendor motion events. SD pictures can wake the camera and download a clip after 20 seconds. Leave Off for no phone alerts."
@@ -155,7 +157,7 @@
           "motion_phone": "Phone motion alerts"
         },
         "data_description": {
-          "camera_ip": "Check the suggested address against your router, or enter the camera’s IPv4 address.",
+          "camera_ip": "Check the address against your router. If several addresses appear, choose one or enter another IPv4 address. Addresses chosen from a list stay fixed.",
           "keep_status": "Optional. Saves your email, session and selected camera token in Home Assistant and backups. Reads status now and after activity. Setting requests stay off.",
           "password": "Your password is discarded. Home Assistant saves the camera key in its configuration and backups.",
           "bind_ip": "Leave blank for automatic selection.",

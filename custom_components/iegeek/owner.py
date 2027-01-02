@@ -23,6 +23,7 @@ class OwnerSetup:
     live_options = ("owner", "paired", "pair")
     _pair_session = None
     _suggestion = None
+    _candidate_ips = ()
 
     async def async_step_pair(self, user_input=None):
         from .pairing import setup_token
@@ -124,6 +125,8 @@ class OwnerSetup:
             ]
             if len(matches) == 1:
                 self._suggestion = matches[0]
+            elif matches:
+                self._candidate_ips = sorted({info.ip for info in matches})
         if user_input is not None:
             try:
                 settings = await with_lan_address(self.hass, user_input)
@@ -149,6 +152,12 @@ class OwnerSetup:
                     self._keep_status = settings.get("keep_status", False)
                     return await self.async_step_camera()
                 errors["base"] = "no_cameras"
+        address_field = str
+        if self._candidate_ips:
+            address_field = selector.SelectSelector(selector.SelectSelectorConfig(
+                options=self._candidate_ips, custom_value=True,
+                mode=selector.SelectSelectorMode.DROPDOWN,
+            ))
         schema = vol.Schema({
             vol.Optional("keep_status", default=False): bool,
             vol.Optional("motion_phone", default="off"): vol.In(phone_choices(self.hass)),
@@ -156,7 +165,7 @@ class OwnerSetup:
             vol.Required("password"): selector.TextSelector(
                 selector.TextSelectorConfig(type=selector.TextSelectorType.PASSWORD)),
             vol.Optional("bind_ip"): str,
-            vol.Required("camera_ip"): str,
+            vol.Required("camera_ip"): address_field,
         })
         suggested = {"camera_ip": self._suggestion.ip} if self._suggestion else {}
         if user_input:
