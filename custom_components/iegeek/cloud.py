@@ -21,7 +21,7 @@ _ACTIVITY_INTERVAL = 3600
 _REPORT_DELAY = 10
 _PICTURE_DELAY = 20
 _LISTENER_RETRIES = (30, 120, 600)
-CODES = ("154", "156", "1007", "114", "115", "116", "140", "104", "105", "150", "151", "106", "108", "173", "174", "224")
+CODES = ("154", "156", "1007", "114", "115", "116", "140", "104", "105", "150", "151", "106", "108", "173", "174", "224", "207", "208", "211")
 # Only the deliberately supported controls may write vendor properties.
 ALARM_CODES = ("182", "183", "231", "152")
 BASIC_FLAGS = {"102": "flp", "103": "led", "202": "flk"}

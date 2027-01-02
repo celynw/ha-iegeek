@@ -5,7 +5,7 @@ from contextlib import asynccontextmanager
 import subprocess
 from unittest.mock import Mock
 
-from aiortc import RTCConfiguration, RTCPeerConnection, RTCSessionDescription
+from aiortc import RTCRtpSender, RTCConfiguration, RTCPeerConnection, RTCSessionDescription
 from aiortc.codecs.h264 import H264Encoder
 import pytest
 
@@ -15,7 +15,7 @@ from custom_components.iegeek.rtc import Viewer
 pytestmark = [pytest.mark.asyncio, pytest.mark.usefixtures("socket_enabled")]
 
 
-@pytest.mark.parametrize("reason", ["eof", "renewal", "silence"])
+@pytest.mark.parametrize("reason", ["eof", "renewal", "silence", "opus"])
 async def test_packet_forwarding_and_recovery(monkeypatch, reason):
     if reason == "renewal":
         monkeypatch.setattr(relay, "_RENEW_SECONDS", 0.4)
@@ -38,28 +38,43 @@ async def test_packet_forwarding_and_recovery(monkeypatch, reason):
     async def connect(*args):
         yield Mock(session=Mock(status="online"))
 
-    async def stream(*args, on_video):
+    async def stream(*args, on_video, on_audio=None):
         attempts.append(True)
         for i in range(5):
+            assert bool(on_audio) == (reason in ("eof", "opus"))
+            if on_audio:
+                on_audio(b"\x80\x00" * 160)
             on_video(encoded, i * 40)
             await asyncio.sleep(0.04)
-        if reason != "eof" or len(attempts) > 2:
+        if reason not in ("eof", "opus") or len(attempts) > 2:
             await asyncio.Future()
 
     hub = relay.Relay(dict(device=dict(deviceUUID="fixture"), profile={},
                            bind_ip="192.0.2.1", camera_ip="192.0.2.2"),
                       (connect, Mock(), stream), lambda: ("fixture.invalid", 1234))
+    hub.live_audio = reason in ("eof", "opus")
     messages = []
     viewer = Viewer(hub, messages.append, lambda: None)
     pc = RTCPeerConnection(RTCConfiguration(iceServers=[]))
+    if reason != "silence":
+        receiver = pc.addTransceiver("audio", direction="recvonly")
+        if reason == "opus":
+            receiver.setCodecPreferences([c for c in RTCRtpSender.getCapabilities("audio").codecs
+                                          if c.mimeType.lower() == "audio/opus"])
     pc.addTransceiver("video", direction="recvonly")
     try:
         async with asyncio.timeout(10):
             await pc.setLocalDescription(await pc.createOffer())
             await viewer.offer(pc.localDescription.sdp)
             await pc.setRemoteDescription(RTCSessionDescription(messages[0].answer, "answer"))
-            track = pc.getReceivers()[0].track
+            track = pc.getReceivers()[-1].track
             frames = [await track.recv()]
+            if reason == "eof":
+                sound = await pc.getReceivers()[0].track.recv()
+                assert sound.sample_rate == 8000 and sound.samples == 160
+                assert max(memoryview(sound.planes[0]).cast("h")[:sound.samples]) == 32124
+            else:
+                assert not hub.audio_listeners
             await hub.refresh_snapshot()
             assert (await hub.snapshot()).startswith(b"\xff\xd8")
             assert len(hub.feeds) == 1 and not hub.task.done()
@@ -73,7 +88,7 @@ async def test_packet_forwarding_and_recovery(monkeypatch, reason):
         await viewer.close()
         await pc.close()
         await hub.close()
-    assert not hub.feeds and hub.task is None
+    assert not hub.feeds and not hub.audio_listeners and hub.task is None
 
 
 async def test_fresh_frames_only():
@@ -165,3 +180,24 @@ async def test_idle_deadline_tracks_current_video_only(monkeypatch):
         await started.wait()
     assert hub.task is None and hub.renewal is None and hub.renew_at is None
     assert not hub.channel.locked() and not hub.feeds
+
+
+async def test_audio_queue_is_per_viewer_and_ignores_retired_sessions():
+    from custom_components.iegeek.rtc import AudioTrack
+    hub = relay.Relay({}, None, None)
+    hub.live_audio = True
+    first, second = AudioTrack(hub), AudioTrack(hub)
+    epoch = hub.epoch = object()
+    hub.publish_audio(object(), bytes(160))
+    hub.publish_audio(epoch, b"a" * 80)
+    assert first.queue.empty()
+    hub.publish_audio(epoch, b"b" * 80)
+    assert bytes(await first.recv()) == b"a" * 80 + b"b" * 80
+    first.stop()
+    hub.publish_audio(epoch, bytes(320 * 8))
+    assert second.queue.qsize() == 10
+    assert (await second.recv()).pts == 7 * 160
+    second.reset()
+    assert second.queue.empty()
+    second.stop()
+    assert not hub.audio_listeners and hub.task is None

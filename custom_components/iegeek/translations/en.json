@@ -15,6 +15,7 @@
         "description": "Video works without these extras. Enabling vendor features saves your email and account session in Home Assistant and backups. Your password is discarded. Disable to remove the saved session.",
         "data": {
           "playback": "Live playback",
+          "live_audio": "Include camera audio in WebRTC",
           "vendor": "Connect to ieGeek for camera status",
           "email": "ieGeek Cam email",
           "password": "ieGeek Cam password",
@@ -26,6 +27,7 @@
           "vendor_controls": "Allow camera setting requests through ieGeek"
         },
         "data_description": {
+          "live_audio": "Share incoming sound with WebRTC viewers who can access this camera. HLS stays silent. This does not switch on the camera microphone or send your voice.",
           "playback": "Automatic starts both players and prefers WebRTC. HLS adds buffering and may keep the camera awake longer. WebRTC only avoids starting FFmpeg for live view.",
           "vendor": "Enter both login fields to connect or renew. Leave both blank to keep your current session. Turning this off also disables motion events, notifications and setting requests. Sign-in may log out the app. Status refreshes at setup, on request and after motion or live video when the last attempt is at least an hour old.",
           "motion_push": "Keeps a vendor connection open for this camera. Use one camera per owner account for push.",

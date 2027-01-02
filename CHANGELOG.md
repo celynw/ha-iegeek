@@ -4,6 +4,12 @@ We follow [Semantic Versioning](https://semver.org/). During initial development
 minor versions introduce features or breaking changes. Patch versions contain
 backward-compatible fixes. Breaking changes will include upgrade instructions.
 
+## 0.35.0
+
+- Optionally listen to live WebRTC audio and view vendor reports for the microphone, speaker and recording audio.
+- Limit built-in phone alerts without dropping reports from the calendar.
+- Choose among multiple DHCP candidates during owner setup or enter a fixed address.
+
 ## 0.34.1
 
 - Reuse the SD lookup connection for a matching motion picture from a

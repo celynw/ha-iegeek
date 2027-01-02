@@ -60,6 +60,8 @@ class Relay:
         self.runtime = runtime
         self.resolve = resolve
         self.feeds = set()
+        self.live_audio = False
+        self.audio_listeners = set()
         self.task = None
         self.lock = asyncio.Lock()
         self.channel = asyncio.Lock()
@@ -150,6 +152,11 @@ class Relay:
             await self.stop()
             self.latest = self.jpeg = self.jpeg_time = None
 
+    def publish_audio(self, epoch, payload):
+        if self.live_audio and not self.closed and epoch is not None and epoch is self.epoch:
+            for listener in self.audio_listeners:
+                listener.push(payload)
+
     def publish(self, epoch, frame, captured):
         if self.closed or epoch is None or epoch is not self.epoch:
             return
@@ -205,6 +212,8 @@ class Relay:
                 _LOGGER.warning("Camera session ended during %s (%s)", self.state, type(exc).__name__)
             finally:
                 self.epoch = None
+                for listener in self.audio_listeners:
+                    listener.reset()
                 for feed in self.feeds:
                     feed.reset()
             if self.state == "live":
@@ -240,7 +249,12 @@ class Relay:
                     loop.call_soon_threadsafe(self.publish, epoch, bytes(frame), time.monotonic())
 
                 if operation is None:
-                    await stream(connection, lan, device, on_video=video)
+                    callbacks = {"on_video": video}
+                    if self.live_audio:
+                        def audio(payload):
+                            loop.call_soon_threadsafe(self.publish_audio, epoch, bytes(payload))
+                        callbacks["on_audio"] = audio
+                    await stream(connection, lan, device, **callbacks)
                 else:
                     await operation.run(stream, connection, lan, device)
             finally:

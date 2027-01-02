@@ -99,6 +99,7 @@ async def async_setup_entry(hass, entry: IeGeekEntry):
         from .cloud import Cloud
 
         runtime = entry.runtime_data
+        runtime.live_audio = entry.options.get("live_audio", False)
         runtime.device_info = DeviceInfo(
             identifiers={(DOMAIN, entry.unique_id or entry.entry_id)},
             manufacturer="ieGeek", name=entry.title,

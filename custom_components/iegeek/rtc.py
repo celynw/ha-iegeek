@@ -6,7 +6,7 @@ from fractions import Fraction
 from aiortc import (MediaStreamTrack, RTCConfiguration, RTCPeerConnection,
                     RTCRtpSender, RTCSessionDescription)
 from aiortc.mediastreams import MediaStreamError
-from aiortc.sdp import candidate_from_sdp
+from aiortc.sdp import SessionDescription, candidate_from_sdp
 from av import Packet
 from homeassistant.components.camera.webrtc import WebRTCAnswer, WebRTCError
 
@@ -41,10 +41,57 @@ class VideoTrack(MediaStreamTrack):
             await sub.__aexit__(None, None, None)
 
 
+class AudioTrack(MediaStreamTrack):
+    """Forward 8 kHz G.711 mu-law without starting or holding a camera session."""
+
+    kind = "audio"
+
+    def __init__(self, relay):
+        super().__init__()
+        self.relay = relay
+        self.queue = asyncio.Queue(maxsize=10)
+        self.pts = 0
+        self.remainder = b""
+        relay.audio_listeners.add(self)
+
+    def reset(self):
+        while not self.queue.empty():
+            self.queue.get_nowait()
+        self.remainder = b""
+
+    def push(self, payload):
+        data = self.remainder + payload
+        # Packetize at 20 ms. Slow viewers drop old sound independently.
+        end = len(data) - len(data) % 160
+        for offset in range(0, end, 160):
+            if self.queue.full():
+                self.queue.get_nowait()
+            self.queue.put_nowait((data[offset:offset + 160], self.pts))
+            self.pts += 160
+        self.remainder = data[end:]
+
+    async def recv(self):
+        item = await self.queue.get()
+        if item is None:
+            raise MediaStreamError
+        payload, pts = item
+        packet = Packet(payload)
+        packet.pts = packet.dts = pts
+        packet.time_base = Fraction(1, 8000)
+        return packet
+
+    def stop(self):
+        self.relay.audio_listeners.discard(self)
+        self.reset()
+        self.queue.put_nowait(None)
+        super().stop()
+
+
 class Viewer:
     def __init__(self, relay, send, finished):
         self.pc = RTCPeerConnection(RTCConfiguration(iceServers=[]))
         self.track = VideoTrack(relay)
+        self.audio = None
         self.send = send
         self.finished = finished
         self.pending = []
@@ -65,6 +112,18 @@ class Viewer:
         transceiver = self.pc.addTransceiver(self.track, direction="sendonly")
         codecs = RTCRtpSender.getCapabilities("video").codecs
         transceiver.setCodecPreferences([c for c in codecs if c.mimeType.lower() == "video/h264"])
+        if self.track.relay.live_audio:
+            for media in SessionDescription.parse(sdp).media:
+                if media.kind != "audio":
+                    continue
+                if (media.port and media.direction in (None, "recvonly", "sendrecv")
+                        and any(c.mimeType.lower() == "audio/pcmu" and c.clockRate == 8000
+                                for c in media.rtp.codecs)):
+                    self.audio = AudioTrack(self.track.relay)
+                    audio = self.pc.addTransceiver(self.audio, direction="sendonly")
+                    audio.setCodecPreferences([c for c in RTCRtpSender.getCapabilities("audio").codecs
+                                               if c.mimeType.lower() == "audio/pcmu"])
+                break
         await self.pc.setRemoteDescription(RTCSessionDescription(sdp=sdp, type="offer"))
         for candidate in self.pending:
             await self.pc.addIceCandidate(candidate)
@@ -93,5 +152,7 @@ class Viewer:
         try:
             await self.pc.close()
         finally:
+            if self.audio is not None:
+                self.audio.stop()
             await self.track.close()
             self.finished()

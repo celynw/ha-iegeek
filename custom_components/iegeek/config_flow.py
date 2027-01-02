@@ -233,6 +233,7 @@ class PlaybackOptions(OptionsFlowWithReload):
             )): selector.SelectSelector(selector.SelectSelectorConfig(
                 options=["auto", "webrtc", "hls"], translation_key="playback",
             )),
+            vol.Required("live_audio", default=defaults.get("live_audio", False)): bool,
             vol.Required("vendor", default=defaults.get("vendor", enabled)): bool,
             vol.Optional("email"): str,
             vol.Optional("password"): selector.TextSelector(

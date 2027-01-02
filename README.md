@@ -112,6 +112,11 @@ HLS can continue over the authenticated Home Assistant connection.
 Both players share one active camera session. No new relay service or
 inbound port is required for HLS.
 
+- **Include camera audio in WebRTC** is off by default. Enabling it shares
+  incoming sound with viewers who have access to this camera and support
+  PCMU. Unmute the player to listen. The existing video connection carries
+  the audio. HLS and SD playback remain video only. This option does not
+  enable the camera microphone, send your voice or change SD recording.
 - **WebRTC only** forwards compressed H.264 directly to the viewer. Choose
   this on a working LAN to avoid starting FFmpeg and minimize battery use.
 - **HLS only** skips WebRTC negotiation. Existing HLS selections are kept.
@@ -293,6 +298,10 @@ only its supported settings flags from that response. A change reloads
 the camera and can interrupt playback. The option resets after use.
 An expired session still needs sign-in. No camera settings are sent.
 
+- **Microphone**, **Speaker** and **Recording audio** show the last vendor
+  settings report. Missing or unsupported values show as unknown. Use
+  **Last vendor refresh** to check its age. These readings do not establish
+  that sound is audible or that a clip contains audio.
 - **Motion detection**, **PIR detection** and **PIR sensitivity** show
   the last vendor report even with setting requests disabled. Check
   **Last vendor refresh** for its age. The switches reported by the

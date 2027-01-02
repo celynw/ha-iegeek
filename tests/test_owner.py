@@ -676,7 +676,7 @@ async def test_optional_vendor(hass, monkeypatch, hass_client):
     resumed.motion("pir")
     assert resumed.motion_history[-1][2] == saved[-1][2] + 1
     count = client.set_device_config.call_count
-    client.get_device_config.return_value["iot"].update({"106": "0", "150": 1, "151": "6"})
+    client.get_device_config.return_value["iot"].update({"106": "0", "150": 1, "151": "6", "207": "1", "208": 0, "211": "0"})
     reads_before = client.get_device_config.call_count
     phone_messages = []
     fail_text = False
@@ -700,14 +700,17 @@ async def test_optional_vendor(hass, monkeypatch, hass_client):
     await hass.async_block_till_done()
     assert len(phone_messages) == 1 and "image" not in phone_messages[0]["data"]
     assert client.get_device_config.call_count == reads_before + 1
-    assert {"106", "150", "151"} <= set(client.get_device_config.call_args.args[1])
+    assert {"106", "150", "151", "207", "208", "211"} <= set(client.get_device_config.call_args.args[1])
     assert lookup(":vendor_106").state == "off"
     assert lookup(":vendor_150").state == "on"
     assert lookup(":vendor_151").state == "6"
+    assert lookup(":vendor_207").state == "on"
+    assert lookup(":vendor_208").state == "off"
+    assert lookup(":vendor_211").state == "off"
     assert client.set_device_config.call_count == count
-    client.get_device_config.return_value["iot"].update({"106": 2, "150": 9, "151": 11})
+    client.get_device_config.return_value["iot"].update({"106": 2, "150": 9, "151": 11, "207": 2, "208": True, "211": "bad"})
     await entry.runtime_data.cloud.refresh()
-    assert all(lookup(":vendor_" + code).state == "unknown" for code in ("106", "150", "151"))
+    assert all(lookup(":vendor_" + code).state == "unknown" for code in ("106", "150", "151", "207", "208", "211"))
     assert resumed.closed and not resumed.listeners
     assert hass.states.get(volume.entity_id) is None or hass.states.is_state(volume.entity_id, "unavailable")
     assert not set(cloud.BASIC_FLAGS).intersection(client.get_device_config.call_args.args[1])
