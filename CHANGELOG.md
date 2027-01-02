@@ -4,6 +4,14 @@ We follow [Semantic Versioning](https://semver.org/). During initial development
 minor versions introduce features or breaking changes. Patch versions contain
 backward-compatible fixes. Breaking changes will include upgrade instructions.
 
+## 0.36.0
+
+- Listen and speak on the same Talk card. Listening pauses while you speak.
+- Optionally boost quiet speech sent to the camera speaker.
+- Restart the two-minute card timeout when using Talk or Listen.
+- Refresh the dashboard after updating. If your card is cached, change
+  the module resource URL to `/iegeek/talk.js?v=0.36.0`.
+
 ## 0.35.0
 
 - Add an opt-in administrator Talk card with live video and hold-to-speak audio.

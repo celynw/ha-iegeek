@@ -245,3 +245,51 @@ async def test_talk_delivery_and_release(monkeypatch):
     now = 3
     tunnel.flush_acks()
     assert sender.owner is None and len(packets) == 5
+
+
+async def test_voice_boost_limits_peaks():
+    from av import AudioFrame
+    from custom_components.iegeek.rtc import boost_speech
+
+    frame = AudioFrame(format="s16", layout="mono", samples=6)
+    data = memoryview(frame.planes[0]).cast("h")
+    for i, value in enumerate([-32768, -1024, 0, 1024, 16384, 32767]):
+        data[i] = value
+    boost_speech(frame)
+    assert list(data[:6]) == [-32768, -2016, 0, 2016, 24576, 32767]
+
+
+@pytest.mark.parametrize(("receive", "enabled"), [(True, True), (False, True), (True, False)])
+async def test_talk_negotiates_listening_on_same_peer(receive, enabled, monkeypatch):
+    import aioice.ice
+    monkeypatch.setattr(aioice.ice, "get_host_addresses", lambda **kwargs: ["127.0.0.1"])
+    from custom_components.iegeek.rtc import TalkViewer
+    from custom_components.iegeek.runtime.talk import Talk
+
+    hub = relay.Relay({}, None, None)
+    hub.talk = Talk()
+    hub.live_audio = enabled
+    peer = RTCPeerConnection(RTCConfiguration(iceServers=[]))
+    peer.addTransceiver("audio", direction="sendrecv" if receive else "sendonly")
+    peer.addTransceiver("video", direction="recvonly")
+    control = peer.createDataChannel("hold")
+    opened = asyncio.Event()
+    control.on("open", opened.set)
+    stalled = asyncio.Event()
+    monkeypatch.setattr(hub, "run", stalled.wait)
+    messages = []
+    viewer = TalkViewer(hub, messages.append, lambda: None)
+    try:
+        await peer.setLocalDescription(await peer.createOffer())
+        await viewer.offer(peer.localDescription.sdp)
+        await peer.setRemoteDescription(RTCSessionDescription(messages[0].answer, "answer"))
+        await asyncio.wait_for(opened.wait(), 5)
+        expected = "sendrecv" if receive and enabled else "recvonly"
+        audio, = [t for t in viewer.pc.getTransceivers() if t.kind == "audio"]
+        assert audio.currentDirection == expected
+        assert len(hub.audio_listeners) == int(receive and enabled)
+        assert len(hub.feeds) == 1
+    finally:
+        await viewer.close()
+        await peer.close()
+    assert not hub.audio_listeners

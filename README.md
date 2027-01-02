@@ -87,7 +87,11 @@ Assistant address keeps an existing DHCP association.
 An administrator can use the optional Talk card over HTTPS or localhost.
 The card needs a browser with microphone access and a direct WebRTC
 connection to Home Assistant. It works independently of the live player
-selection. Talk video is muted to avoid feedback.
+selection. The card starts muted. With **Include camera audio in WebRTC**
+enabled, select **Listen** to hear the camera on this same video feed.
+Listening pauses while you hold the button and resumes on release.
+Select **Mute** to turn listening off. **Boost my voice** makes quiet
+speech louder at the camera speaker without changing camera settings.
 
 1. Open **Configure** for the camera and enable **Allow administrator push-to-talk**.
 2. Under **Settings → Dashboards → Resources**, add `/iegeek/talk.js` as a JavaScript module. The Resources menu may require Advanced mode.
@@ -104,7 +108,7 @@ camera connection. Hold **Hold to talk**, allow microphone access, and
 wait for **Speak now**. If the permission prompt interrupts the hold,
 press again. Release to stop. Each hold lasts up to 30 seconds. Only
 one speaker can talk at a time. **Disconnect** closes the card's stream.
-It also disconnects when hidden or after two minutes.
+It also disconnects when hidden or after two minutes without a Talk or Listen action.
 
 The card sends your browser microphone audio to the camera speaker.
 It does not change microphone, recording or alarm settings on the camera.

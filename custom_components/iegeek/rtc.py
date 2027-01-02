@@ -161,6 +161,14 @@ class Viewer:
             self.finished()
 
 
+def boost_speech(frame):
+    """Double quiet PCMU speech and taper the gain toward full scale."""
+    samples = memoryview(frame.planes[0]).cast("h")
+    for i in range(frame.samples):
+        value = samples[i]
+        samples[i] = int(value * (2 - abs(value) / 32768))
+
+
 class TalkViewer(Viewer):
     """A hold is scoped to one authenticated viewer and one camera session."""
 
@@ -171,6 +179,7 @@ class TalkViewer(Viewer):
         self.consumer = None
         self.monitor = None
         self.buffer = bytearray()
+        self.boost = False
         self.pc.on("datachannel", self.control)
         self.pc.on("track", self.receive)
         self.expiry = asyncio.get_running_loop().call_later(120, self.ended)
@@ -178,11 +187,17 @@ class TalkViewer(Viewer):
     def prepare_audio(self, sdp):
         media = SessionDescription.parse(sdp).media
         if (sorted(m.kind for m in media) != ["application", "audio", "video"]
-                or not any(m.kind == "audio" and m.direction == "sendonly"
+                or not any(m.kind == "audio" and m.direction in ("sendonly", "sendrecv")
                            and any(c.mimeType.lower() == "audio/pcmu" and c.clockRate == 8000
                                    for c in m.rtp.codecs) for m in media)):
             raise ValueError("Expected the Talk card offer")
-        audio = self.pc.addTransceiver("audio", direction="recvonly")
+        if self.track.relay.live_audio and any(
+            m.kind == "audio" and m.direction == "sendrecv" for m in media
+        ):
+            self.audio = AudioTrack(self.track.relay)
+            audio = self.pc.addTransceiver(self.audio, direction="sendrecv")
+        else:
+            audio = self.pc.addTransceiver("audio", direction="recvonly")
         audio.setCodecPreferences([c for c in RTCRtpSender.getCapabilities("audio").codecs
                                    if c.mimeType.lower() == "audio/pcmu"])
 
@@ -197,11 +212,17 @@ class TalkViewer(Viewer):
     def message(self, value):
         if value == "stop":
             self.release()
-        elif value == "start" and not self.closing:
+        elif value in ("start", "boost") and not self.closing:
             if self.track.relay.state != "live" or not self.talk.start(self):
                 self.channel.send("busy")
                 return
+            self.boost = value == "boost"
             self.monitor = asyncio.create_task(self.watch())
+        elif value != "listen":
+            return
+        if not self.closing:
+            self.expiry.cancel()
+            self.expiry = asyncio.get_running_loop().call_later(120, self.ended)
 
     async def watch(self):
         notified = False
@@ -238,6 +259,8 @@ class TalkViewer(Viewer):
                 if self.talk.owner is not self or not self.talk.ready:
                     buffer.clear()
                     continue
+                if self.boost:
+                    boost_speech(frame)
                 for packet in encoder.encode(frame):
                     buffer.extend(bytes(packet))
                 while len(buffer) >= 320:

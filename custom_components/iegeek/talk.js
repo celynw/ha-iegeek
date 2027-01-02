@@ -7,24 +7,36 @@ class IeGeekTalk extends HTMLElement {
         ha-card {display:block; padding:16px}
         video {width:100%; aspect-ratio:16/9; background:#17222c; border-radius:10px}
         video[hidden] {display:none}
-        div {display:flex; gap:10px; align-items:center; margin-top:10px}
+        div {display:flex; flex-wrap:wrap; gap:10px; align-items:center; margin-top:10px}
         button {border:1px solid var(--divider-color,#9996); border-radius:24px;
           font:inherit; padding:12px 18px; cursor:pointer; color:inherit; background:none}
         #hold {flex:1; background:var(--primary-color,#1976d2); color:white;
           touch-action:none; user-select:none; -webkit-touch-callout:none}
         #hold[aria-pressed=true] {background:var(--error-color,#b42318)}
         button:disabled {opacity:.45; cursor:default}
+        label {display:block; margin:14px 0 4px; font-size:14px}
+        #listen[aria-pressed=true] {color:var(--primary-color);border-color:currentColor}
         output {display:block; margin-top:12px; color:var(--secondary-text-color); font-size:14px}
       </style>
       <ha-card><video muted autoplay playsinline hidden></video>
       <div><button id="open">Connect</button>
+      <button id="listen" disabled aria-pressed="false">Listen</button>
       <button id="hold" aria-pressed="false" disabled>Hold to talk</button></div>
+      <label><input type="checkbox" id="boost"> Boost my voice</label>
       <output role="status">Disconnected</output>
     </ha-card>`;
     const el = s => this.shadowRoot.querySelector(s);
     this.view = el("video");
     this.open = el("#open");
     this.hold = el("#hold");
+    this.boost = el("#boost");
+    this.listen = el("#listen");
+    this.listen.onclick = () => {
+      if (this.press || this.channel?.readyState !== "open") return;
+      this.channel.send("listen");
+      this.setListening(!this.listening);
+      this.status.textContent = this.listening ? "Listening. Hold to interrupt and speak." : "Camera audio muted.";
+    };
     this.status = el("output");
     this.open.onclick = () => this.pc ? this.disconnect() : this.connect();
     this.hold.oncontextmenu = e => e.preventDefault();
@@ -63,6 +75,19 @@ class IeGeekTalk extends HTMLElement {
     window.removeEventListener("blur", this.blur);
   }
 
+  setListening(enabled) {
+    this.listening = enabled;
+    this.view.muted = !enabled;
+    this.listen.textContent = enabled ? "Mute" : "Listen";
+    this.listen.setAttribute("aria-pressed", String(enabled));
+    if (enabled) this.view.play().catch(() => {
+      if (this.listening && !this.press) {
+        this.setListening(false);
+        this.status.textContent = "Playback paused. Tap Listen again.";
+      }
+    });
+  }
+
   async connect() {
     if (!window.isSecureContext || !navigator.mediaDevices?.getUserMedia) {
       this.status.textContent = "Use HTTPS or localhost for microphone access.";
@@ -81,6 +106,7 @@ class IeGeekTalk extends HTMLElement {
         if (pc === this.pc && ch.readyState === "open" && this.view.videoWidth && this.hold.disabled) {
           clearTimeout(this.timeout);
           this.hold.disabled = false;
+          this.listen.disabled = !this.hasAudio;
           this.status.textContent = "Hold to speak for up to 30 seconds.";
         }
       };
@@ -93,16 +119,23 @@ class IeGeekTalk extends HTMLElement {
           this.sender.replaceTrack(this.stream.getAudioTracks()[0]).catch(fail);
         } else this.stop(e.data === "busy" ? "Camera busy. Try again." : "Talk stopped.");
       };
+      const media = new MediaStream();
       pc.ontrack = e => {
+        if (pc !== this.pc) return;
+        media.addTrack(e.track);
+        if (e.track.kind === "audio") {
+          this.hasAudio = true;
+          this.listen.disabled = this.hold.disabled || !!this.press;
+        }
         if (pc === this.pc && e.track.kind === "video") {
           this.view.hidden = false;
-          this.view.srcObject = new MediaStream([e.track]);
+          this.view.srcObject = media;
         }
       };
       pc.onconnectionstatechange = () => {
         if (["failed", "closed", "disconnected"].includes(pc.connectionState)) fail();
       };
-      this.sender = pc.addTransceiver("audio", {direction:"sendonly"}).sender;
+      this.sender = pc.addTransceiver("audio", {direction:"sendrecv"}).sender;
       pc.addTransceiver("video", {direction:"recvonly"});
       await pc.setLocalDescription(await pc.createOffer());
       if (pc.iceGatheringState !== "complete") {
@@ -125,6 +158,8 @@ class IeGeekTalk extends HTMLElement {
   async start() {
     if (this.hold.disabled || this.press) return;
     const press = this.press = {};
+    this.view.muted = true;
+    this.listen.disabled = this.boost.disabled = true;
     this.hold.setAttribute("aria-pressed", "true");
     this.status.textContent = "Waiting for microphone…";
     try {
@@ -136,7 +171,7 @@ class IeGeekTalk extends HTMLElement {
       this.stream = stream;
       stream.getAudioTracks()[0].onended = () => { if (press === this.press) this.stop(); };
       this.status.textContent = "Opening speaker…";
-      this.channel.send("start");
+      this.channel.send(this.boost.checked ? "boost" : "start");
       this.limit = setTimeout(() => this.stop("Time limit reached."), 30000);
     } catch {
       if (press === this.press) this.stop("Microphone unavailable. Check browser permissions.");
@@ -152,11 +187,17 @@ class IeGeekTalk extends HTMLElement {
     this.sender?.replaceTrack(null).catch(() => {});
     if (this.channel?.readyState === "open") this.channel.send("stop");
     this.hold.setAttribute("aria-pressed", "false");
-    this.status.textContent = message;
+    this.boost.disabled = false;
+    this.listen.disabled = !this.hasAudio;
+    this.setListening(this.listening);
+    this.status.textContent = this.listening && message === "Microphone off" ? "Listening" : message;
   }
 
   disconnect(message = "Disconnected") {
+    this.setListening(false);
     this.stop();
+    this.hasAudio = false;
+    this.listen.disabled = true;
     clearTimeout(this.timeout);
     const pc = this.pc;
     this.pc = null;
