@@ -61,6 +61,7 @@ class Relay:
         self.resolve = resolve
         self.feeds = set()
         self.live_audio = False
+        self.talk = None
         self.audio_listeners = set()
         self.task = None
         self.lock = asyncio.Lock()
@@ -254,7 +255,13 @@ class Relay:
                         def audio(payload):
                             loop.call_soon_threadsafe(self.publish_audio, epoch, bytes(payload))
                         callbacks["on_audio"] = audio
-                    await stream(connection, lan, device, **callbacks)
+                    if self.talk is not None:
+                        callbacks["talk"] = self.talk
+                    try:
+                        await stream(connection, lan, device, **callbacks)
+                    finally:
+                        if self.talk is not None:
+                            self.talk.reset()
                 else:
                     await operation.run(stream, connection, lan, device)
             finally:

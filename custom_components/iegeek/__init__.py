@@ -39,7 +39,10 @@ type IeGeekEntry = ConfigEntry[IeGeekCoordinator]
 
 
 async def async_setup(hass, config):
+    from .talk import register
+    register(hass)
     await hass.http.async_register_static_paths([
+        StaticPathConfig("/iegeek/talk.js", str(Path(__file__).with_name("talk.js")), False),
         StaticPathConfig("/iegeek/human-area.js", str(Path(__file__).with_name("human-area.js")), False)
     ])
     async_register_platform_entity_service(
@@ -99,6 +102,9 @@ async def async_setup_entry(hass, entry: IeGeekEntry):
         from .cloud import Cloud
 
         runtime = entry.runtime_data
+        if entry.options.get("talk"):
+            from .runtime.talk import Talk
+            runtime.talk = Talk()
         runtime.live_audio = entry.options.get("live_audio", False)
         runtime.device_info = DeviceInfo(
             identifiers={(DOMAIN, entry.unique_id or entry.entry_id)},

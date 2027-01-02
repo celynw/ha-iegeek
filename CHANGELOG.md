@@ -6,6 +6,7 @@ backward-compatible fixes. Breaking changes will include upgrade instructions.
 
 ## 0.35.0
 
+- Add an opt-in administrator Talk card with live video and hold-to-speak audio.
 - Optionally listen to live WebRTC audio and view vendor reports for the microphone, speaker and recording audio.
 - Limit built-in phone alerts without dropping reports from the calendar.
 - Choose among multiple DHCP candidates during owner setup or enter a fixed address.

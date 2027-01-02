@@ -201,3 +201,47 @@ async def test_audio_queue_is_per_viewer_and_ignores_retired_sessions():
     assert second.queue.empty()
     second.stop()
     assert not hub.audio_listeners and hub.task is None
+
+
+async def test_talk_delivery_and_release(monkeypatch):
+    from types import SimpleNamespace
+    from custom_components.iegeek.runtime import talk, vendor_media
+    from custom_components.iegeek.runtime._cloudplus.p2p_streamer.codec import (
+        decrypt_stream_frame, parse_stream_frame,
+    )
+
+    now = 0
+    monkeypatch.setattr(talk, "monotonic", lambda: now)
+    sender = talk.Talk()
+    streamer = SimpleNamespace(_source_video_count=1, _running=True, _sn_num="123456789",
+                               _host_key="fixture")
+    packets = []
+    tunnel = vendor_media._live_tunnel(streamer, sender)(packets.append)
+    first, second = object(), object()
+    assert sender.start(first) and not sender.start(second)
+    tunnel.flush_acks()
+    assert int.from_bytes(packets[0][56:60], "big") == 0x1350
+    now = .5
+    tunnel.flush_acks()
+    assert not sender.ready
+    tunnel.acked_sns.add(0)
+    tunnel.flush_acks()
+    assert sender.ready
+    sender.feed(second, bytes(320))
+    sender.feed(first, b"a" * 320)
+    tunnel.flush_acks()
+    assert len(packets) == 2 and len(packets[1]) == 396
+    decoded = decrypt_stream_frame(bytearray(packets[1][24:]))
+    assert parse_stream_frame(bytes(decoded)).payload == b"a" * 320
+    sender.feed(first, bytes(320))
+    sender.stop(second)
+    assert sender.owner is first
+    sender.stop(first)
+    assert not sender.frames and not sender.start(second)
+    tunnel.flush_acks()
+    assert int.from_bytes(packets[2][56:60], "big") == 0x1351
+    assert sender.start(second)
+    tunnel.flush_acks()
+    now = 3
+    tunnel.flush_acks()
+    assert sender.owner is None and len(packets) == 5

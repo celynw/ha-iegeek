@@ -22,7 +22,7 @@ async def async_setup_entry(hass, entry, async_add_entities):
         from .direct import AutomaticCamera, DirectCamera, WebRTCCamera
 
         mode = entry.options.get("playback", "hls" if entry.options.get("use_hls") else "auto")
-        if mode != "hls":
+        if mode != "hls" or entry.options.get("talk"):
             await hass.async_add_executor_job(__import__, f"{__package__}.rtc")
         camera_type = {"auto": AutomaticCamera, "webrtc": WebRTCCamera, "hls": DirectCamera}
         async_add_entities([camera_type[mode](entry)])

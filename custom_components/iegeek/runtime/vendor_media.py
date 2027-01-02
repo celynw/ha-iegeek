@@ -76,7 +76,7 @@ async def _stream_direct(connection, lan, turn_factory, create_streamer, *, time
         await finish_worker()
 
 
-def _live_tunnel(streamer):
+def _live_tunnel(streamer, talk=None):
     """Retry a silent initial start once on the media thread, before idle recovery."""
     from ._cloudplus.kcp_tunnel import KcpTunnel
     from ._cloudplus.p2p_streamer.protocol import (
@@ -86,9 +86,17 @@ def _live_tunnel(streamer):
     class LiveTunnel(KcpTunnel):
         retry_at = None
 
+        def voice_command(self, cmd, seq):
+            super().send_iva_data(build_vvp_packet(
+                cmd, seq, streamer._host_key,
+                licence_id=format_licence_id(str(streamer._sn_num)),
+            ))
+
         def send_iva_data(self, data):
             if len(data) == 60 and data.startswith(b"VVP\x99"):
                 cmd = int.from_bytes(data[12:16], "big")
+                if cmd == VVP_CMD_STOP and talk is not None:
+                    talk.pump(self, self.voice_command, ending=True)
                 if cmd == VVP_CMD_START_LIVE and data[8:12] == bytes(4):
                     self.retry_at = monotonic() + 0.75
                 elif cmd in (VVP_CMD_STOP, VVP_CMD_START_LIVE):
@@ -97,6 +105,8 @@ def _live_tunnel(streamer):
 
         def flush_acks(self):
             super().flush_acks()
+            if talk is not None and streamer._running and streamer._source_video_count:
+                talk.pump(self, self.voice_command)
             if self.retry_at is None:
                 return
             if streamer._source_video_count or not streamer._running:
@@ -112,7 +122,7 @@ def _live_tunnel(streamer):
     return LiveTunnel
 
 
-async def stream_direct(connection, lan, device, *, on_video, on_audio=None, timeout=60, tunnel_factory=None):
+async def stream_direct(connection, lan, device, *, on_video, on_audio=None, timeout=60, tunnel_factory=None, talk=None):
     """Stream a paired camera with the patched cloudplus media dependency.
 
     The caller opens signaling and the LAN transport. Pass the camera's
@@ -133,7 +143,7 @@ async def stream_direct(connection, lan, device, *, on_video, on_audio=None, tim
             )
             self._direct_signaling = signaling
             self._direct_transport = transport
-            self._tunnel_factory = tunnel_factory or _live_tunnel(self)
+            self._tunnel_factory = tunnel_factory or _live_tunnel(self, talk)
 
         def _run_session_once(self, host_key, **_kwargs):
             transport = self._direct_transport

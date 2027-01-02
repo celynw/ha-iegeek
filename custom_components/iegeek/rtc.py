@@ -112,6 +112,16 @@ class Viewer:
         transceiver = self.pc.addTransceiver(self.track, direction="sendonly")
         codecs = RTCRtpSender.getCapabilities("video").codecs
         transceiver.setCodecPreferences([c for c in codecs if c.mimeType.lower() == "video/h264"])
+        self.prepare_audio(sdp)
+        await self.pc.setRemoteDescription(RTCSessionDescription(sdp=sdp, type="offer"))
+        for candidate in self.pending:
+            await self.pc.addIceCandidate(candidate)
+        self.pending.clear()
+        await self.pc.setLocalDescription(await self.pc.createAnswer())
+        if self.closing is None:
+            self.send(WebRTCAnswer(self.pc.localDescription.sdp))
+
+    def prepare_audio(self, sdp):
         if self.track.relay.live_audio:
             for media in SessionDescription.parse(sdp).media:
                 if media.kind != "audio":
@@ -124,13 +134,6 @@ class Viewer:
                     audio.setCodecPreferences([c for c in RTCRtpSender.getCapabilities("audio").codecs
                                                if c.mimeType.lower() == "audio/pcmu"])
                 break
-        await self.pc.setRemoteDescription(RTCSessionDescription(sdp=sdp, type="offer"))
-        for candidate in self.pending:
-            await self.pc.addIceCandidate(candidate)
-        self.pending.clear()
-        await self.pc.setLocalDescription(await self.pc.createAnswer())
-        if self.closing is None:
-            self.send(WebRTCAnswer(self.pc.localDescription.sdp))
 
     async def candidate(self, info):
         candidate = None
@@ -156,3 +159,102 @@ class Viewer:
                 self.audio.stop()
             await self.track.close()
             self.finished()
+
+
+class TalkViewer(Viewer):
+    """A hold is scoped to one authenticated viewer and one camera session."""
+
+    def __init__(self, relay, send, finished):
+        super().__init__(relay, send, finished)
+        self.talk = relay.talk
+        self.channel = None
+        self.consumer = None
+        self.monitor = None
+        self.buffer = bytearray()
+        self.pc.on("datachannel", self.control)
+        self.pc.on("track", self.receive)
+        self.expiry = asyncio.get_running_loop().call_later(120, self.ended)
+
+    def prepare_audio(self, sdp):
+        media = SessionDescription.parse(sdp).media
+        if (sorted(m.kind for m in media) != ["application", "audio", "video"]
+                or not any(m.kind == "audio" and m.direction == "sendonly"
+                           and any(c.mimeType.lower() == "audio/pcmu" and c.clockRate == 8000
+                                   for c in m.rtp.codecs) for m in media)):
+            raise ValueError("Expected the Talk card offer")
+        audio = self.pc.addTransceiver("audio", direction="recvonly")
+        audio.setCodecPreferences([c for c in RTCRtpSender.getCapabilities("audio").codecs
+                                   if c.mimeType.lower() == "audio/pcmu"])
+
+    def control(self, channel):
+        if channel.label != "hold" or self.channel is not None or self.closing:
+            channel.close()
+            return
+        self.channel = channel
+        channel.on("close", self.ended)
+        channel.on("message", self.message)
+
+    def message(self, value):
+        if value == "stop":
+            self.release()
+        elif value == "start" and not self.closing:
+            if self.track.relay.state != "live" or not self.talk.start(self):
+                self.channel.send("busy")
+                return
+            self.monitor = asyncio.create_task(self.watch())
+
+    async def watch(self):
+        notified = False
+        while self.talk.owner is self:
+            if self.talk.ready and not notified:
+                self.channel.send("ready")
+                notified = True
+            await asyncio.sleep(.025)
+        if self.channel.readyState == "open":
+            self.channel.send("stopped")
+
+    def release(self):
+        self.buffer.clear()
+        self.talk.stop(self)
+        if self.monitor:
+            self.monitor.cancel()
+            self.monitor = None
+
+    def receive(self, track):
+        if track.kind == "audio" and self.consumer is None:
+            self.consumer = asyncio.create_task(self.consume(track))
+
+    async def consume(self, track):
+        import av
+
+        encoder = av.CodecContext.create("pcm_mulaw", "w")
+        encoder.sample_rate = 8000
+        encoder.layout = "mono"
+        encoder.format = "s16"
+        buffer = self.buffer
+        try:
+            while True:
+                frame = await track.recv()
+                if self.talk.owner is not self or not self.talk.ready:
+                    buffer.clear()
+                    continue
+                for packet in encoder.encode(frame):
+                    buffer.extend(bytes(packet))
+                while len(buffer) >= 320:
+                    self.talk.feed(self, bytes(buffer[:320]))
+                    del buffer[:320]
+        except MediaStreamError:
+            pass
+        finally:
+            self.ended()
+
+    def close(self):
+        self.expiry.cancel()
+        self.release()
+        return super().close()
+
+    async def shutdown(self):
+        if self.consumer:
+            self.consumer.cancel()
+            await asyncio.gather(self.consumer, return_exceptions=True)
+        await super().shutdown()

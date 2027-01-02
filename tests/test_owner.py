@@ -11,7 +11,7 @@ from custom_components.iegeek.paired import load_profile
 pytestmark = [pytest.mark.asyncio, pytest.mark.usefixtures("enable_custom_integrations")]
 
 
-async def test_owner_setup(hass, monkeypatch):
+async def test_owner_setup(hass, monkeypatch, hass_ws_client):
     from cloudedge.client import CloudEdgeClient
 
     attempts = []
@@ -72,11 +72,28 @@ async def test_owner_setup(hass, monkeypatch):
     def formats():
         return get_camera_from_entity_id(hass, camera_id).camera_capabilities.frontend_stream_types
 
+    from unittest.mock import Mock
+    from homeassistant.exceptions import Unauthorized
+    from custom_components.iegeek.talk import offer
+    request = {"type": "iegeek/talk", "entity_id": camera_id, "offer": "invalid"}
+    user = Mock()
+    user.user.is_admin = False
+    with pytest.raises(Unauthorized):
+        offer(hass, user, request)
+    ws = await hass_ws_client()
+    await ws.send_json_auto_id(request)
+    assert (await ws.receive_json())["error"]["code"] == "disabled"
     assert formats() == {StreamType.WEB_RTC, StreamType.HLS}
     options = await manager.options.async_init(entry.entry_id)
-    await manager.options.async_configure(options["flow_id"], {"playback": "webrtc"})
+    await manager.options.async_configure(options["flow_id"], {"playback": "webrtc", "talk": True})
     await hass.async_block_till_done()
     assert formats() == {StreamType.WEB_RTC}
+    assert entry.runtime_data.talk is not None
+    await ws.send_json_auto_id(request)
+    assert (await ws.receive_json())["success"]
+    assert (await ws.receive_json())["event"]["type"] == "error"
+    assert not get_camera_from_entity_id(hass, camera_id)._viewers
+    assert not entry.runtime_data.feeds
     options = await manager.options.async_init(entry.entry_id)
     await manager.options.async_configure(options["flow_id"], {"playback": "hls"})
     await hass.async_block_till_done()

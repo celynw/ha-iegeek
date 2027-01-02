@@ -82,6 +82,35 @@ Changing the camera IP manually stops tracking the previously discovered
 MAC. Reserve the new address in your router. Changing only the Home
 Assistant address keeps an existing DHCP association.
 
+### Push-to-talk
+
+An administrator can use the optional Talk card over HTTPS or localhost.
+The card needs a browser with microphone access and a direct WebRTC
+connection to Home Assistant. It works independently of the live player
+selection. Talk video is muted to avoid feedback.
+
+1. Open **Configure** for the camera and enable **Allow administrator push-to-talk**.
+2. Under **Settings → Dashboards → Resources**, add `/iegeek/talk.js` as a JavaScript module. The Resources menu may require Advanced mode.
+3. Add a Manual card using your own camera entity.
+
+```yaml
+type: custom:iegeek-talk
+entity: camera.iegeek_live
+```
+
+Select **Connect** to open live video. This can wake the camera using vendor
+signaling. The video and outgoing voice travel over the LAN on the same
+camera connection. Hold **Hold to talk**, allow microphone access, and
+wait for **Speak now**. If the permission prompt interrupts the hold,
+press again. Release to stop. Each hold lasts up to 30 seconds. Only
+one speaker can talk at a time. **Disconnect** closes the card's stream.
+It also disconnects when hidden or after two minutes.
+
+The card sends your browser microphone audio to the camera speaker.
+It does not change microphone, recording or alarm settings on the camera.
+Speaker playback was verified with a test signal. Browser voice delivery
+was tested with a simulated camera. Speech clarity is unverified.
+
 ### Account and profile data
 
 Setup uses pycloudedge to read the owner's devices. The integration saves
